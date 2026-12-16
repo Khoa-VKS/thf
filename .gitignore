@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+build/
+dist/
+releases/
+backups/
+logs/
+hsksdt_config.json
+*.log
+.agent/
