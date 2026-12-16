@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.xlsx
+*.png
+overdue_prefs.json
+ksv_lookup_cache.json
