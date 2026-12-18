@@ -50,6 +50,7 @@ from qlahs_app.exporters import (
     POSTER_TEMPLATE_NAMES,
 )
 from qlahs_app.hsksdt.dialog import HsksdtDialog
+from qlahs_app.sound_fx import play_startup_sound
 
 
 def _slugify_vi_filename(text: str, default: str = "Danh_Sach_Bao_Cao") -> str:
@@ -90,56 +91,7 @@ def _wave_pane(canvas, x, y, w, h, curve, skew, color):
     canvas.create_polygon(pts, fill=color, outline="")
 
 
-def _play_xp_startup_sound():
-    """Phát âm thanh khởi động phong cách Windows XP (ưu tiên file startup.wav nếu có, mặc định tổng hợp âm thanh WAV cục bộ)."""
-    def _worker():
-        try:
-            import winsound
-            custom_wav = get_resource_path("startup.wav")
-            if os.path.exists(custom_wav):
-                winsound.PlaySound(custom_wav, winsound.SND_FILENAME)
-                return
-
-            import math
-            import struct
-            import tempfile
-            import wave
-
-            sample_rate = 22050
-            notes = [
-                (311.13, 0.00, 0.55, 0.25),
-                (466.16, 0.14, 0.65, 0.22),
-                (415.30, 0.30, 0.70, 0.22),
-                (622.25, 0.48, 0.90, 0.25),
-                (932.33, 0.68, 1.15, 0.20),
-            ]
-            total_dur = 1.9
-            n_samples = int(sample_rate * total_dur)
-            buf = [0.0] * n_samples
-            for freq, start_t, dur, amp in notes:
-                s_idx = int(start_t * sample_rate)
-                e_idx = min(n_samples, int((start_t + dur) * sample_rate))
-                for i in range(s_idx, e_idx):
-                    t = (i - s_idx) / sample_rate
-                    env = min(1.0, t / 0.04) * math.exp(-3.2 * t / dur)
-                    val = math.sin(2 * math.pi * freq * t) + 0.25 * math.sin(4 * math.pi * freq * t)
-                    buf[i] += amp * env * val
-
-            pcm = bytearray()
-            for s in buf:
-                clamped = max(-1.0, min(1.0, s))
-                pcm += struct.pack("<h", int(clamped * 32767 * 0.7))
-
-            tmp_wav = os.path.join(tempfile.gettempdir(), "qlahs_xp_startup.wav")
-            with wave.open(tmp_wav, "wb") as wf:
-                wf.setnchannels(1)
-                wf.setsampwidth(2)
-                wf.setframerate(sample_rate)
-                wf.writeframes(bytes(pcm))
-            winsound.PlaySound(tmp_wav, winsound.SND_FILENAME)
-        except Exception:
-            pass
-    threading.Thread(target=_worker, daemon=True).start()
+_play_xp_startup_sound = play_startup_sound
 
 
 class WinXP2026Splash:
@@ -178,7 +130,7 @@ class WinXP2026Splash:
                       font=("Segoe UI", 9, "bold"), anchor="w")
         c.create_text(cx - 115, 188, text="NTQLAHS", fill="#ffffff",
                       font=("Segoe UI", 30, "bold"), anchor="w")
-        c.create_text(cx + 82, 174, text="v1.1", fill="#ff6b2b",
+        c.create_text(cx + 82, 174, text="v2.1", fill="#ff6b2b",
                       font=("Segoe UI", 18, "bold"), anchor="w")
         c.create_text(cx, 218, text=f"{app_title}  •  {badge}",
                       fill="#94a3b8", font=("Segoe UI", 9, "bold"), anchor="center")
@@ -195,7 +147,7 @@ class WinXP2026Splash:
         )
         c.create_text(22, self.h - 20, text="Bản quyền © 2026 • VKSND TP. Hồ Chí Minh",
                       fill="#475569", font=("Segoe UI", 8), anchor="w")
-        c.create_text(self.w - 22, self.h - 20, text="Version 1.1 Offline • Build 2026",
+        c.create_text(self.w - 22, self.h - 20, text="Version 2.1 Offline • Build 2026",
                       fill="#475569", font=("Consolas", 8), anchor="e")
 
     def _animate_bar(self):
@@ -296,7 +248,7 @@ class LoadingDialog(tk.Toplevel):
         )
         self.canvas.create_text(
             66, 40,
-            text=f"NTQLAHS v1.1  •  {title}",
+            text=f"NTQLAHS v2.1  •  {title}",
             fill="#ff6b2b",
             font=("Segoe UI", 9, "bold"),
             anchor="w",
@@ -819,7 +771,7 @@ class SettingsDialog(tk.Toplevel):
         self.geometry("780x560")
         self.minsize(700, 500)
         self.transient(parent)
-        self.configure(bg="#F8FAFC")
+        self.configure(bg="#FFFDF7")
 
         icon_path = get_resource_path("logo_vks.ico")
         if os.path.exists(icon_path):
@@ -833,11 +785,12 @@ class SettingsDialog(tk.Toplevel):
         self.focus_set()
 
     def _build_ui(self):
-        # Header
-        header = tk.Frame(self, bg="#07172C", padx=16, pady=10)
+        # Header (Red-Gold theme)
+        header = tk.Frame(self, bg="#8B0000", padx=16, pady=10)
         header.pack(fill=tk.X)
-        tk.Label(header, text="⚙️ CÀI ĐẶT HỆ THỐNG & TÙY BIẾN QUY TẮC NGHIỆP VỤ", font=("Segoe UI", 12, "bold"), fg="#FBBF24", bg="#07172C").pack(anchor="w")
-        tk.Label(header, text="Tùy chỉnh tên cơ quan, ngưỡng cảnh báo thời hiệu và danh mục viết tắt đơn vị linh hoạt theo từng địa phương.", font=("Segoe UI", 8, "italic"), fg="#93C5FD", bg="#07172C").pack(anchor="w")
+        tk.Label(header, text="⚙️ CÀI ĐẶT HỆ THỐNG & TÙY BIẾN QUY TẮC NGHIỆP VỤ", font=("Segoe UI", 12, "bold"), fg="#FEF08A", bg="#8B0000").pack(anchor="w")
+        tk.Label(header, text="Tùy chỉnh tên cơ quan, ngưỡng cảnh báo thời hiệu và danh mục viết tắt đơn vị linh hoạt theo từng địa phương.", font=("Segoe UI", 8, "italic"), fg="#FDE68A", bg="#8B0000").pack(anchor="w")
+        tk.Frame(self, bg="#F59E0B", height=3).pack(fill=tk.X)
 
         # Notebook Tabs
         nb = ttk.Notebook(self)
@@ -940,7 +893,7 @@ class SettingsDialog(tk.Toplevel):
         tk.Button(btn_box, text="🗑️ Xóa Đã Chọn", font=("Segoe UI", 8), bg="#EF4444", fg="white", padx=10, pady=3, command=self._on_del_alias).pack(side=tk.LEFT)
 
         # Footer Buttons
-        footer = tk.Frame(self, bg="#07172C", padx=16, pady=10)
+        footer = tk.Frame(self, bg="#450A0A", padx=16, pady=10)
         footer.pack(fill=tk.X, side=tk.BOTTOM)
 
         btn_save = tk.Button(footer, text="💾 Lưu Cài Đặt (Áp dụng ngay)", font=("Segoe UI", 9, "bold"), bg="#15803D", fg="white", padx=16, pady=6, cursor="hand2", command=self._on_save)
@@ -1062,7 +1015,7 @@ class ReportSummaryDialog(tk.Toplevel):
         self.geometry("920x680")
         self.minsize(800, 550)
         self.transient(parent)
-        self.configure(bg="#F8FAFC")
+        self.configure(bg="#FFFDF7")
 
         icon_path = get_resource_path("logo_vks.ico")
         if os.path.exists(icon_path):
@@ -1185,7 +1138,7 @@ class DiffAnalysisDialog(tk.Toplevel):
         self.geometry("1100x720")
         self.minsize(950, 600)
         self.transient(parent)
-        self.configure(bg="#F8FAFC")
+        self.configure(bg="#FFFDF7")
 
         icon_path = get_resource_path("logo_vks.ico")
         if os.path.exists(icon_path):
@@ -1487,6 +1440,575 @@ Tác giả: {CURRENT_CONFIG.get('author_title')}"""
         tk.Button(dlg_b, text="📋 Sao Chép (Copy)", font=("Segoe UI", 9, "bold"), bg="#0284C7", fg="white", padx=12, pady=4, command=_cp).pack(pady=(0, 10))
 
 
+class AnalysisAndSummaryDialog(tk.Toplevel):
+    """
+    Unified Red-Gold 3-Tab Analysis Hub for Stream A (QLAHSApp):
+    - Tab 1: Executive Report Summary (Trích Yếu Báo Cáo)
+    - Tab 2: Two-Period Diff Analysis (Biến Động 2 Kỳ)
+    - Tab 3: Unit Enrichment & Reconciliation Dashboard (Bù Đắp Đơn Vị & Đối Chiếu)
+    """
+    def __init__(self, parent, app=None):
+        super().__init__(parent)
+        self.parent = parent
+        self.app = app or parent
+        self.records = getattr(self.app, "records", []) or []
+        self.data_format = getattr(self.app, "data_format", "CASE")
+        self.config = CURRENT_CONFIG
+
+        # Diff tab state
+        self.records_old = []
+        self.records_new = list(self.records)
+        self.name_old = ""
+        self.name_new = "Dữ liệu hiện tại trên màn hình" if self.records else ""
+        self.diff_res = None
+
+        self.title("📊 PHÂN TÍCH, TRÍCH YẾU & BÙ ĐẮP DỮ LIỆU QLAHS")
+        self.geometry("1120x740")
+        self.minsize(960, 620)
+        self.transient(parent)
+        self.configure(bg="#FFFBEB")
+
+        icon_path = get_resource_path("logo_vks.ico")
+        if os.path.exists(icon_path):
+            try:
+                self.iconbitmap(icon_path)
+            except Exception:
+                pass
+
+        self._build_ui()
+        self.grab_set()
+        self.focus_set()
+
+    def _build_ui(self):
+        # Header Red-Gold
+        header = tk.Frame(self, bg="#8B0000", padx=16, pady=10)
+        header.pack(fill=tk.X)
+        tk.Label(
+            header,
+            text="📊 TRUNG TÂM PHÂN TÍCH, TRÍCH YẾU & BÙ ĐẮP ĐƠN VỊ QLAHS",
+            font=("Segoe UI", 12, "bold"),
+            fg="#FEF08A",
+            bg="#8B0000",
+        ).pack(anchor="w")
+        tk.Label(
+            header,
+            text="Tích hợp 3 công cụ nghiệp vụ trên cùng tập dữ liệu đang nạp: Trích yếu báo cáo • Biến động 2 kỳ (Diff) • Bù đắp đơn vị & Đối chiếu",
+            font=("Segoe UI", 8, "italic"),
+            fg="#FDE68A",
+            bg="#8B0000",
+        ).pack(anchor="w")
+        tk.Frame(self, bg="#F59E0B", height=3).pack(fill=tk.X)
+
+        # Notebook 3 Tabs
+        self.hub_nb = ttk.Notebook(self)
+        self.hub_nb.pack(fill=tk.BOTH, expand=True, padx=12, pady=10)
+
+        self.tab_brief = tk.Frame(self.hub_nb, bg="#FFFDF7")
+        self.tab_diff = tk.Frame(self.hub_nb, bg="#FFFDF7")
+        self.tab_enrich = tk.Frame(self.hub_nb, bg="#FFFDF7")
+
+        self.hub_nb.add(self.tab_brief, text="📝 Trích Yếu Báo Cáo")
+        self.hub_nb.add(self.tab_diff, text="🔄 Biến Động 2 Kỳ (Diff)")
+        self.hub_nb.add(self.tab_enrich, text="🔗 Bù Đắp Đơn Vị & Đối Chiếu")
+
+        self._build_brief_tab(self.tab_brief)
+        self._build_diff_tab(self.tab_diff)
+        self._build_enrich_tab(self.tab_enrich)
+
+        # Footer
+        footer = tk.Frame(self, bg="#450A0A", padx=16, pady=8)
+        footer.pack(fill=tk.X, side=tk.BOTTOM)
+        tk.Label(
+            footer,
+            text=f"⚡ Phát triển bởi: {CURRENT_CONFIG.get('author_title', 'Trần Văn Khoa - Kiểm tra viên / VKSND TP.HCM')}",
+            font=("Segoe UI", 8, "italic"),
+            fg="#FDE68A",
+            bg="#450A0A",
+        ).pack(side=tk.LEFT)
+        tk.Button(
+            footer,
+            text="Đóng",
+            font=("Segoe UI", 9, "bold"),
+            bg="#7F1D1D",
+            fg="white",
+            padx=14,
+            pady=4,
+            cursor="hand2",
+            command=self.destroy,
+        ).pack(side=tk.RIGHT)
+
+    # ---- TAB 1: TRÍCH YẾU BÁO CÁO ----
+    def _build_brief_tab(self, parent):
+        tb = tk.Frame(parent, bg="#FFFDF7", padx=14, pady=8, relief=tk.RIDGE, bd=1)
+        tb.pack(fill=tk.X, padx=10, pady=(10, 4))
+
+        tk.Button(
+            tb,
+            text="📋 Sao Chép Toàn Bộ Trích Yếu",
+            font=("Segoe UI", 9, "bold"),
+            bg="#991B1B",
+            fg="white",
+            padx=12,
+            pady=5,
+            cursor="hand2",
+            command=self._on_copy_brief,
+        ).pack(side=tk.LEFT, padx=(0, 8))
+
+        tk.Button(
+            tb,
+            text="💾 Lưu File Text (.txt)",
+            font=("Segoe UI", 9),
+            bg="#B45309",
+            fg="white",
+            padx=12,
+            pady=5,
+            cursor="hand2",
+            command=self._on_save_brief_txt,
+        ).pack(side=tk.LEFT, padx=(0, 8))
+
+        tk.Button(
+            tb,
+            text="📄 Lưu File Word (.doc)",
+            font=("Segoe UI", 9),
+            bg="#7F1D1D",
+            fg="white",
+            padx=12,
+            pady=5,
+            cursor="hand2",
+            command=self._on_save_brief_doc,
+        ).pack(side=tk.LEFT, padx=(0, 8))
+
+        tk.Button(
+            tb,
+            text="🔄 Làm Mới",
+            font=("Segoe UI", 9),
+            bg="#D97706",
+            fg="white",
+            padx=10,
+            pady=5,
+            cursor="hand2",
+            command=self._refresh_brief_text,
+        ).pack(side=tk.LEFT, padx=(0, 8))
+
+        self.lbl_brief_toast = tk.Label(tb, text="", font=("Segoe UI", 9, "bold"), fg="#15803D", bg="#FFFDF7")
+        self.lbl_brief_toast.pack(side=tk.LEFT, padx=8)
+
+        text_frame = tk.Frame(parent, bg="#FFFDF7", padx=10, pady=6)
+        text_frame.pack(fill=tk.BOTH, expand=True)
+
+        self.txt_brief = scrolledtext.ScrolledText(
+            text_frame,
+            font=("Segoe UI", 10),
+            bg="#FFFFFF",
+            fg="#1E293B",
+            wrap=tk.WORD,
+            relief=tk.SOLID,
+            bd=1,
+            padx=12,
+            pady=12,
+        )
+        self.txt_brief.pack(fill=tk.BOTH, expand=True)
+        self._refresh_brief_text()
+
+    def _refresh_brief_text(self):
+        self.records = getattr(self.app, "records", []) or []
+        self.data_format = getattr(self.app, "data_format", "CASE")
+        self.txt_brief.delete("1.0", tk.END)
+        if not self.records:
+            self.txt_brief.insert(
+                tk.END,
+                "⚠️ Chưa có dữ liệu QLAHS được nạp vào phần mềm.\n\n"
+                "Vui lòng đóng cửa sổ này và nhấn '📂 Nạp & Hợp Nhất Dữ Liệu' để nạp file Excel hoặc dán Clipboard trước khi tạo báo cáo trích yếu."
+            )
+            return
+        report_text = generate_executive_brief_text(self.records, self.data_format, CURRENT_CONFIG)
+        self.txt_brief.insert(tk.END, report_text)
+
+    def _on_copy_brief(self):
+        if not getattr(self.app, "records", []):
+            messagebox.showwarning("Chưa có dữ liệu", "Vui lòng nạp dữ liệu QLAHS trước khi sao chép trích yếu.", parent=self)
+            return
+        text = self.txt_brief.get("1.0", tk.END).strip()
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.lbl_brief_toast.config(text="✔ Đã sao chép vào Clipboard!")
+        self.after(3500, lambda: self.lbl_brief_toast.config(text=""))
+
+    def _on_save_brief_txt(self):
+        if not getattr(self.app, "records", []):
+            messagebox.showwarning("Chưa có dữ liệu", "Vui lòng nạp dữ liệu QLAHS trước khi lưu.", parent=self)
+            return
+        f = filedialog.asksaveasfilename(
+            parent=self,
+            title="Lưu Báo Cáo Trích Yếu",
+            defaultextension=".txt",
+            filetypes=[("Text File", "*.txt"), ("All Files", "*.*")],
+            initialfile=f"Trich_Yeu_Bao_Cao_QLAHS_{datetime.now().strftime('%d%m%Y_%Hh%M')}.txt",
+        )
+        if f:
+            try:
+                with open(f, "w", encoding="utf-8") as fp:
+                    fp.write(self.txt_brief.get("1.0", tk.END))
+                messagebox.showinfo("Thành công", f"Đã lưu tệp báo cáo trích yếu tại:\n{f}", parent=self)
+            except Exception as e:
+                messagebox.showerror("Lỗi", f"Không thể lưu tệp: {e}", parent=self)
+
+    def _on_save_brief_doc(self):
+        if not getattr(self.app, "records", []):
+            messagebox.showwarning("Chưa có dữ liệu", "Vui lòng nạp dữ liệu QLAHS trước khi lưu.", parent=self)
+            return
+        f = filedialog.asksaveasfilename(
+            parent=self,
+            title="Lưu Báo Cáo Trích Yếu Word",
+            defaultextension=".doc",
+            filetypes=[("Word Document", "*.doc"), ("All Files", "*.*")],
+            initialfile=f"Trich_Yeu_Bao_Cao_QLAHS_{datetime.now().strftime('%d%m%Y_%Hh%M')}.doc",
+        )
+        if f:
+            try:
+                body = self.txt_brief.get("1.0", tk.END).replace("\n", "<br/>\n")
+                doc_html = (
+                    "<html><head><meta charset='utf-8'><title>Trích yếu Báo cáo</title>"
+                    "<style>body { font-family: 'Times New Roman', serif; font-size: 13pt; line-height: 1.4; margin: 2cm; }</style>"
+                    f"</head><body>{body}</body></html>"
+                )
+                with open(f, "w", encoding="utf-8") as fp:
+                    fp.write(doc_html)
+                messagebox.showinfo("Thành công", f"Đã lưu tệp văn bản Word tại:\n{f}", parent=self)
+            except Exception as e:
+                messagebox.showerror("Lỗi", f"Không thể lưu tệp: {e}", parent=self)
+
+    # ---- TAB 2: BIẾN ĐỘNG 2 KỲ (DIFF) ----
+    def _build_diff_tab(self, parent):
+        sel_box = tk.Frame(parent, bg="#FFFFFF", padx=14, pady=10, relief=tk.RIDGE, bd=1)
+        sel_box.pack(fill=tk.X, padx=10, pady=(10, 4))
+
+        r1 = tk.Frame(sel_box, bg="#FFFFFF")
+        r1.pack(fill=tk.X, pady=(0, 5))
+        tk.Button(
+            r1,
+            text="📂 1. Chọn File Kỳ Trước (Cũ)",
+            font=("Segoe UI", 9, "bold"),
+            bg="#991B1B",
+            fg="white",
+            padx=12,
+            pady=4,
+            cursor="hand2",
+            command=lambda: self._load_diff_file(is_old=True),
+        ).pack(side=tk.LEFT, padx=(0, 10))
+        self.lbl_diff_old = tk.Label(r1, text="Chưa chọn tệp dữ liệu kỳ trước...", font=("Segoe UI", 9, "italic"), fg="#64748B", bg="#FFFFFF")
+        self.lbl_diff_old.pack(side=tk.LEFT)
+
+        r2 = tk.Frame(sel_box, bg="#FFFFFF")
+        r2.pack(fill=tk.X, pady=(0, 6))
+        tk.Button(
+            r2,
+            text="📂 2. Chọn File Kỳ Này (Mới)",
+            font=("Segoe UI", 9, "bold"),
+            bg="#B45309",
+            fg="white",
+            padx=12,
+            pady=4,
+            cursor="hand2",
+            command=lambda: self._load_diff_file(is_old=False),
+        ).pack(side=tk.LEFT, padx=(0, 10))
+        txt_new = f"{self.name_new} ({len(self.records_new):,} hồ sơ)" if self.records_new else "Chưa chọn tệp dữ liệu kỳ này..."
+        self.lbl_diff_new = tk.Label(
+            r2,
+            text=txt_new,
+            font=("Segoe UI", 9, "bold" if self.records_new else "italic"),
+            fg="#15803D" if self.records_new else "#64748B",
+            bg="#FFFFFF",
+        )
+        self.lbl_diff_new.pack(side=tk.LEFT)
+
+        r3 = tk.Frame(sel_box, bg="#FFFFFF")
+        r3.pack(fill=tk.X)
+        tk.Button(
+            r3,
+            text="⚡ TIẾN HÀNH PHÂN TÍCH SO SÁNH BIẾN ĐỘNG",
+            font=("Segoe UI", 9, "bold"),
+            bg="#8B0000",
+            fg="#FEF08A",
+            padx=14,
+            pady=5,
+            cursor="hand2",
+            command=self._on_run_diff,
+        ).pack(side=tk.LEFT, padx=(0, 10))
+        tk.Button(
+            r3,
+            text="📥 Xuất Excel Biến Động",
+            font=("Segoe UI", 9, "bold"),
+            bg="#15803D",
+            fg="white",
+            padx=12,
+            pady=5,
+            cursor="hand2",
+            command=self._on_export_diff,
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        self.lbl_diff_status = tk.Label(r3, text="Sẵn sàng nạp 2 tệp để so sánh biến động.", font=("Segoe UI", 9, "italic"), fg="#64748B", bg="#FFFFFF")
+        self.lbl_diff_status.pack(side=tk.LEFT)
+
+        # KPI Cards
+        kpi_frame = tk.Frame(parent, bg="#FFFDF7", padx=10, pady=4)
+        kpi_frame.pack(fill=tk.X)
+        self.diff_kpi_labels = {}
+        cards_cfg = [
+            ("added", "✨ MỚI THỤ LÝ TRONG KỲ", "0", "#047857", "#ECFDF5", "#A7F3D0"),
+            ("resolved", "✅ ĐÃ GIẢI QUYẾT XONG", "0", "#1D4ED8", "#EFF6FF", "#BFDBFE"),
+            ("worsened", "⚠️ NGUY CƠ THỜI HIỆU MỚI", "0", "#B91C1C", "#FEF2F2", "#FECACA"),
+            ("continued", "⏸ TỒN ĐỌNG TIẾP TỤC", "0", "#78350F", "#FFFBEB", "#FDE68A"),
+        ]
+        for cid, title, val, fg_c, bg_c, bd_c in cards_cfg:
+            card = tk.Frame(kpi_frame, bg=bg_c, highlightthickness=1, highlightbackground=bd_c, padx=10, pady=4)
+            card.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=4)
+            tk.Label(card, text=title, font=("Segoe UI", 8, "bold"), fg=fg_c, bg=bg_c).pack(anchor="w")
+            lbl_v = tk.Label(card, text=val, font=("Segoe UI", 14, "bold"), fg=fg_c, bg=bg_c)
+            lbl_v.pack(anchor="w")
+            self.diff_kpi_labels[cid] = lbl_v
+
+        self.diff_chart_canvas = tk.Canvas(parent, bg="#FFFFFF", height=32, highlightthickness=1, highlightbackground="#F59E0B")
+        self.diff_chart_canvas.pack(fill=tk.X, padx=14, pady=(4, 4))
+
+        self.diff_nb = ttk.Notebook(parent)
+        self.diff_nb.pack(fill=tk.BOTH, expand=True, padx=10, pady=(2, 6))
+
+        self.diff_tree_added = self._create_diff_tree("🟢 Mới Thụ Lý (0)")
+        self.diff_tree_resolved = self._create_diff_tree("🔵 Đã Giải Quyết (0)")
+        self.diff_tree_worsened = self._create_diff_tree("🔴 Chuyển Cấp Khẩn Cấp (0)")
+        self.diff_tree_continued = self._create_diff_tree("⚪ Tồn Đọng (0)")
+
+    def _create_diff_tree(self, tab_title):
+        tab_frame = tk.Frame(self.diff_nb, bg="#FFFFFF")
+        self.diff_nb.add(tab_frame, text=tab_title)
+        cols = ("stt", "code", "title", "unit", "ksv", "due", "status")
+        tree = ttk.Treeview(tab_frame, columns=cols, show="headings")
+        for cid, text, w, anc in [
+            ("stt", "STT", 45, tk.CENTER),
+            ("code", "Mã số hồ sơ", 140, tk.CENTER),
+            ("title", "Tên vụ án / Nội dung tin báo", 340, tk.W),
+            ("unit", "Đơn vị VKS thụ lý", 180, tk.W),
+            ("ksv", "Kiểm sát viên", 140, tk.W),
+            ("due", "Hạn / Thời hiệu", 110, tk.CENTER),
+            ("status", "Trạng thái / Đánh giá", 160, tk.W),
+        ]:
+            tree.heading(cid, text=text)
+            tree.column(cid, width=w, anchor=anc)
+        tree.tag_configure("odd", background="#FFFDF7")
+        tree.tag_configure("even", background="#FFFFFF")
+        sb = ttk.Scrollbar(tab_frame, orient=tk.VERTICAL, command=tree.yview)
+        tree.configure(yscrollcommand=sb.set)
+        tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        sb.pack(side=tk.RIGHT, fill=tk.Y)
+        return tree
+
+    def _load_diff_file(self, is_old: bool):
+        title = "Chọn File QLAHS Kỳ Trước (Cũ)" if is_old else "Chọn File QLAHS Kỳ Này (Mới)"
+        f = filedialog.askopenfilename(parent=self, title=title, filetypes=[("Excel Files", "*.xlsx;*.xls"), ("All Files", "*.*")])
+        if not f:
+            return
+        fname = os.path.basename(f)
+        target_lbl = self.lbl_diff_old if is_old else self.lbl_diff_new
+        target_lbl.config(text=f"⏳ Đang đọc {fname}...", fg="#D97706", font=("Segoe UI", 9, "italic"))
+
+        def _worker():
+            try:
+                fmt, recs = load_excel_and_parse(f)
+                if fmt in ("CASE", "CASE_REPORT", "STANDARDIZED_CASE"):
+                    for r in recs:
+                        normalize_case_stage_and_status(r, filename=fname)
+
+                def _ok():
+                    if not self.winfo_exists():
+                        return
+                    if is_old:
+                        self.records_old = recs
+                        self.name_old = fname
+                        self.lbl_diff_old.config(text=f"{self.name_old} ({len(recs):,} hồ sơ)", fg="#991B1B", font=("Segoe UI", 9, "bold"))
+                    else:
+                        self.records_new = recs
+                        self.name_new = fname
+                        self.data_format = fmt
+                        self.lbl_diff_new.config(text=f"{self.name_new} ({len(recs):,} hồ sơ)", fg="#15803D", font=("Segoe UI", 9, "bold"))
+
+                self.after(0, _ok)
+            except Exception as e:
+                err_msg = str(e)
+
+                def _err():
+                    if not self.winfo_exists():
+                        return
+                    messagebox.showerror("Lỗi đọc file", f"Không thể đọc file: {err_msg}", parent=self)
+
+                self.after(0, _err)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_run_diff(self):
+        if not self.records_old:
+            messagebox.showwarning("Thiếu dữ liệu", "Vui lòng chọn File Kỳ Trước (Cũ) trước khi tiến hành phân tích.", parent=self)
+            return
+        if not self.records_new:
+            messagebox.showwarning("Thiếu dữ liệu", "Vui lòng chọn File Kỳ Này (Mới) trước khi tiến hành phân tích.", parent=self)
+            return
+        self.diff_res = compare_two_qlahs_periods(self.records_old, self.records_new, self.data_format)
+        st = self.diff_res["stats"]
+        self.diff_kpi_labels["added"].config(text=f"+{st['n_added']:,}")
+        self.diff_kpi_labels["resolved"].config(text=f"-{st['n_resolved']:,}")
+        self.diff_kpi_labels["worsened"].config(text=f"{st['n_worsened']:,}")
+        self.diff_kpi_labels["continued"].config(text=f"{st['n_continued']:,}")
+
+        w = self.diff_chart_canvas.winfo_width() or 800
+        draw_visual_distribution_chart(self.diff_chart_canvas, w, 32, [
+            ("Mới thụ lý", st["n_added"], "#10B981"),
+            ("Đã giải quyết", st["n_resolved"], "#3B82F6"),
+            ("Khẩn cấp mới", st["n_worsened"], "#EF4444"),
+            ("Tồn đọng", st["n_continued"], "#94A3B8"),
+        ])
+
+        def _populate(tree, items, is_worsened=False):
+            for itm in tree.get_children():
+                tree.delete(itm)
+            for idx, r in enumerate(items, start=1):
+                code = r.get("ma_tin_bao") or r.get("ma_vu_an") or ""
+                title = r.get("noi_dung_tin_bao") or r.get("ten_vu_an") or ""
+                unit = r.get("vks_thu_ly") or ""
+                ksv = r.get("ksv_chinh") or r.get("can_bo_giai_quyet") or ""
+                due = r.get("thoi_han_den_ngay") or r.get("ngay_het_thoi_hieu") or ""
+                status = f"Từ {r.get('_old_urgency')} -> {r.get('_new_urgency')}" if is_worsened else (
+                    r.get("ket_qua_giai_quyet") or r.get("muc_do_khan_cap") or r.get("canh_bao_thoi_hieu") or "Đang thụ lý"
+                )
+                tree.insert("", "end", values=(idx, code, title, unit, ksv, due, status), tags=("even" if idx % 2 == 0 else "odd",))
+
+        _populate(self.diff_tree_added, self.diff_res["added"])
+        _populate(self.diff_tree_resolved, self.diff_res["resolved"])
+        _populate(self.diff_tree_worsened, self.diff_res["worsened"], is_worsened=True)
+        _populate(self.diff_tree_continued, self.diff_res["continued"])
+
+        self.diff_nb.tab(0, text=f"🟢 Mới Thụ Lý ({st['n_added']:,})")
+        self.diff_nb.tab(1, text=f"🔵 Đã Giải Quyết ({st['n_resolved']:,})")
+        self.diff_nb.tab(2, text=f"🔴 Chuyển Cấp Khẩn Cấp ({st['n_worsened']:,})")
+        self.diff_nb.tab(3, text=f"⚪ Tồn Đọng ({st['n_continued']:,})")
+
+        self.lbl_diff_status.config(
+            text=f"✔ Hoàn tất phân tích! Chênh lệch ròng: {'+' if st['net_change'] >= 0 else ''}{st['net_change']} hồ sơ.",
+            fg="#15803D",
+            font=("Segoe UI", 9, "bold"),
+        )
+
+    def _on_export_diff(self):
+        if not self.diff_res:
+            messagebox.showwarning("Chưa có kết quả", "Vui lòng bấm 'Tiến Hành Phân Tích' trước khi xuất file.", parent=self)
+            return
+        out_f = filedialog.asksaveasfilename(
+            parent=self,
+            title="Lưu Báo Cáo Biến Động Excel",
+            defaultextension=".xlsx",
+            filetypes=[("Excel Files", "*.xlsx"), ("All Files", "*.*")],
+            initialfile=f"Bao_Cao_Bien_Dong_QLAHS_{datetime.now().strftime('%d%m%Y_%Hh%M')}.xlsx",
+        )
+        if out_f:
+            try:
+                export_diff_to_excel(self.diff_res, out_f, self.name_old or "Kỳ Trước", self.name_new or "Kỳ Này")
+                messagebox.showinfo("Thành công", f"Đã xuất file báo cáo biến động Excel tại:\n{out_f}", parent=self)
+            except Exception as e:
+                messagebox.showerror("Lỗi xuất file", f"Không thể lưu file Excel: {e}", parent=self)
+
+    # ---- TAB 3: BÙ ĐẮP ĐƠN VỊ & ĐỐI CHIẾU ----
+    def _build_enrich_tab(self, parent):
+        wrap = tk.Frame(parent, bg="#FFFDF7", padx=18, pady=16)
+        wrap.pack(fill=tk.BOTH, expand=True)
+
+        # Card 1: Status
+        status_card = tk.Frame(wrap, bg="#FFFBEB", padx=16, pady=12, relief=tk.SOLID, bd=1, highlightbackground="#F59E0B", highlightthickness=1)
+        status_card.pack(fill=tk.X, pady=(0, 14))
+        tk.Label(status_card, text="📌 TRẠNG THÁI TẬP DỮ LIỆU ĐANG NẠP", font=("Segoe UI", 10, "bold"), fg="#8B0000", bg="#FFFBEB").pack(anchor="w")
+        self.lbl_enrich_status = tk.Label(status_card, text="", font=("Segoe UI", 9), fg="#1E293B", bg="#FFFBEB", justify=tk.LEFT)
+        self.lbl_enrich_status.pack(anchor="w", pady=(6, 0))
+
+        # Card 2: Bù đắp đơn vị
+        enrich_card = tk.Frame(wrap, bg="#FFFFFF", padx=16, pady=14, relief=tk.SOLID, bd=1, highlightbackground="#CBD5E1", highlightthickness=1)
+        enrich_card.pack(fill=tk.X, pady=(0, 14))
+        tk.Label(enrich_card, text="🔗 BÙ ĐẮP ĐƠN VỊ VKS THỤ LÝ TỪ FILE THAM CHIẾU", font=("Segoe UI", 10, "bold"), fg="#991B1B", bg="#FFFFFF").pack(anchor="w")
+        tk.Label(
+            enrich_card,
+            text="Đối chiếu các hồ sơ đang thiếu hoặc chưa xác định 'Đơn vị VKS thụ lý' với một hoặc nhiều file Excel tham chiếu (theo Mã vụ án/tin báo, Tên vụ án, KSV).",
+            font=("Segoe UI", 9),
+            fg="#475569",
+            bg="#FFFFFF",
+            wraplength=920,
+            justify=tk.LEFT,
+        ).pack(anchor="w", pady=(4, 10))
+        tk.Button(
+            enrich_card,
+            text="🔗 Chọn File Tham Chiếu & Bù Đắp Đơn Vị Ngay",
+            font=("Segoe UI", 9, "bold"),
+            bg="#991B1B",
+            fg="white",
+            padx=14,
+            pady=6,
+            cursor="hand2",
+            command=lambda: self.app.on_enrich_units_from_reference(parent_dlg=self, on_done_cb=self._refresh_enrich_status),
+        ).pack(anchor="w")
+
+        # Card 3: Dashboard Đối Chiếu Hợp Nhất
+        dash_card = tk.Frame(wrap, bg="#FFFFFF", padx=16, pady=14, relief=tk.SOLID, bd=1, highlightbackground="#CBD5E1", highlightthickness=1)
+        dash_card.pack(fill=tk.X)
+        tk.Label(dash_card, text="📈 ĐỐI CHIẾU HỢP NHẤT & DASHBOARD KẾT QUẢ", font=("Segoe UI", 10, "bold"), fg="#B45309", bg="#FFFFFF").pack(anchor="w")
+        tk.Label(
+            dash_card,
+            text="Xem thống kê chi tiết tỷ lệ trùng khớp theo từng file nguồn khi hợp nhất nhiều danh sách QLAHS, hoặc chạy đối chiếu hợp nhất mới.",
+            font=("Segoe UI", 9),
+            fg="#475569",
+            bg="#FFFFFF",
+            wraplength=920,
+            justify=tk.LEFT,
+        ).pack(anchor="w", pady=(4, 10))
+        btn_row = tk.Frame(dash_card, bg="#FFFFFF")
+        btn_row.pack(anchor="w")
+        tk.Button(
+            btn_row,
+            text="📈 Mở Dashboard Đối Chiếu",
+            font=("Segoe UI", 9, "bold"),
+            bg="#B45309",
+            fg="white",
+            padx=14,
+            pady=6,
+            cursor="hand2",
+            command=self.app.show_reconciliation_dashboard,
+        ).pack(side=tk.LEFT, padx=(0, 10))
+        tk.Button(
+            btn_row,
+            text="⚡ Đối Chiếu & Hợp Nhất Nhiều File",
+            font=("Segoe UI", 9, "bold"),
+            bg="#7F1D1D",
+            fg="#FEF08A",
+            padx=14,
+            pady=6,
+            cursor="hand2",
+            command=self._run_reconcile_from_hub,
+        ).pack(side=tk.LEFT)
+
+        self._refresh_enrich_status()
+
+    def _run_reconcile_from_hub(self):
+        self.app.on_reconcile_multiple_files()
+        self._refresh_enrich_status()
+        self._refresh_brief_text()
+
+    def _refresh_enrich_status(self):
+        recs = getattr(self.app, "records", []) or []
+        fmt = getattr(self.app, "data_format", "CASE")
+        missing_unit = sum(1 for r in recs if not (r.get("vks_thu_ly") or "").strip() or (r.get("vks_thu_ly") or "").strip() == "Chưa xác định")
+        has_reconcile = bool(getattr(self.app, "last_reconcile_result", None))
+        status_txt = (
+            f"• Số hồ sơ đang nạp: {len(recs):,} hồ sơ  (Định dạng: {fmt})\n"
+            f"• Hồ sơ chưa có Đơn vị VKS thụ lý: {missing_unit:,} hồ sơ\n"
+            f"• Kết quả đối chiếu hợp nhất: {'Đã có dữ liệu đối chiếu gần nhất' if has_reconcile else 'Chưa chạy đối chiếu nhiều file (có thể xem thống kê nguồn hiện hành)'}"
+        )
+        self.lbl_enrich_status.config(text=status_txt)
+
+
 
 class CustomListExportDialog(tk.Toplevel):
     """
@@ -1565,7 +2087,7 @@ class CustomListExportDialog(tk.Toplevel):
         self.geometry("1120x690")
         self.minsize(960, 580)
         self.transient(parent)
-        self.configure(bg="#F8FAFC")
+        self.configure(bg="#FFFDF7")
 
         icon_path = get_resource_path("logo_vks.ico")
         if os.path.exists(icon_path):
@@ -2943,7 +3465,7 @@ class QLAHSApp(tk.Tk):
     def __init__(self):
         super().__init__()
         # Cập nhật tiêu đề theo yêu cầu
-        self.title("VIỆN KIỂM SÁT NHÂN DÂN THÀNH PHỐ HỒ CHÍ MINH - Hệ thống Chuẩn hóa & Đối chiếu QLAHS (Version 1.1 Offline)")
+        self.title("VIỆN KIỂM SÁT NHÂN DÂN THÀNH PHỐ HỒ CHÍ MINH - Hệ thống Chuẩn hóa & Đối chiếu QLAHS (Version 2.1)")
         self.geometry("1400x820")
         self.minsize(1100, 680)
         self.configure(bg="#F8FAFC")
@@ -3038,38 +3560,38 @@ class QLAHSApp(tk.Tk):
         style = ttk.Style()
         style.theme_use("clam")
 
-        # Style Treeview Headings: Deep Navy với chữ trắng nổi bật
+        # Style Treeview Headings: Deep Red với chữ vàng/trắng nổi bật
         style.configure(
             "Treeview.Heading",
-            background="#0A2540",
-            foreground="#FFFFFF",
+            background="#8B0000",
+            foreground="#FEF08A",
             font=("Segoe UI", 9, "bold"),
             relief=tk.FLAT,
             padding=[4, 6]
         )
         style.map(
             "Treeview.Heading",
-            background=[("active", "#153E75"), ("pressed", "#991B1B")]
+            background=[("active", "#991B1B"), ("pressed", "#450A0A")]
         )
 
-        # Style Notebook Tabs: Phong cách VKS sinh động
-        style.configure("TNotebook", background="#F8FAFC", borderwidth=0)
+        # Style Notebook Tabs: Phong cách Đỏ - Vàng VKS
+        style.configure("TNotebook", background="#FFFBEB", borderwidth=0)
         style.configure(
             "TNotebook.Tab",
             font=("Segoe UI", 10, "bold"),
             padding=[20, 8],
-            background="#E2E8F0",
-            foreground="#334155"
+            background="#FEF3C7",
+            foreground="#7F1D1D"
         )
         style.map(
             "TNotebook.Tab",
-            background=[("selected", "#0A2540"), ("active", "#CBD5E1")],
-            foreground=[("selected", "#FBBF24"), ("active", "#0F172A")]
+            background=[("selected", "#8B0000"), ("active", "#F59E0B")],
+            foreground=[("selected", "#FEF08A"), ("active", "#450A0A")]
         )
 
         # Style Treeview Rows
         style.configure("Treeview", font=("Segoe UI", 9), rowheight=26, borderwidth=1, relief=tk.SOLID)
-        style.map("Treeview", background=[("selected", "#DBEAFE")], foreground=[("selected", "#1E3A8A")])
+        style.map("Treeview", background=[("selected", "#FEE2E2")], foreground=[("selected", "#7F1D1D")])
 
     def _build_fallback_logo(self, parent):
         box = tk.Frame(parent, bg="#991B1B", width=48, height=48, relief=tk.RAISED, bd=2)
@@ -3078,16 +3600,16 @@ class QLAHSApp(tk.Tk):
         tk.Label(box, text="⚖", font=("Segoe UI", 20, "bold"), fg="#FEF08A", bg="#991B1B").pack(expand=True)
 
     def _build_ui(self):
-        # 1. Header chủ đề VKSND TP. HỒ CHÍ MINH sinh động
-        header = tk.Frame(self, bg="#07172C", height=76)
+        # 1. Header chủ đề VKSND TP. HỒ CHÍ MINH (Tone Đỏ Đô - Vàng Kim)
+        header = tk.Frame(self, bg="#8B0000", height=76)
         header.pack(fill=tk.X)
 
-        # Vạch màu vàng cờ / hoàng kim trên cùng
-        top_stripe = tk.Frame(header, bg="#F59E0B", height=4)
-        top_stripe.pack(fill=tk.X, side=tk.TOP)
-
-        header_content = tk.Frame(header, bg="#07172C")
+        header_content = tk.Frame(header, bg="#8B0000")
         header_content.pack(fill=tk.BOTH, expand=True, padx=16, pady=6)
+
+        # Đường viền nhấn Vàng Kim 3px ở đáy Header
+        header_accent = tk.Frame(self, bg="#F59E0B", height=3)
+        header_accent.pack(fill=tk.X)
 
         # Logo / Hình ảnh Trụ sở VKSND TP. Hồ Chí Minh
         logo_img_path = get_resource_path("logo_header_vksnd_tphcm.png")
@@ -3097,7 +3619,7 @@ class QLAHSApp(tk.Tk):
                 logo_lbl = tk.Label(
                     header_content,
                     image=self.header_logo_img,
-                    bg="#07172C",
+                    bg="#8B0000",
                     relief=tk.SOLID,
                     bd=1,
                     highlightbackground="#F59E0B",
@@ -3110,43 +3632,43 @@ class QLAHSApp(tk.Tk):
             self._build_fallback_logo(header_content)
 
         # Khối tiêu đề
-        title_box = tk.Frame(header_content, bg="#07172C")
+        title_box = tk.Frame(header_content, bg="#8B0000")
         title_box.pack(side=tk.LEFT, fill=tk.Y)
 
         tk.Label(
             title_box,
             text="VIỆN KIỂM SÁT NHÂN DÂN THÀNH PHỐ HỒ CHÍ MINH",
             font=("Segoe UI", 11, "bold"),
-            fg="#FBBF24",
-            bg="#07172C",
+            fg="#FDE68A",
+            bg="#8B0000",
         ).pack(anchor=tk.W)
 
         tk.Label(
             title_box,
-            text="HỆ THỐNG TỔNG HỢP & XỬ LÝ DỮ LIỆU QLAHS (VERSION 1.1)",
+            text="HỆ THỐNG TỔNG HỢP & XỬ LÝ DỮ LIỆU QLAHS (VERSION 2.1)",
             font=("Segoe UI", 14, "bold"),
             fg="#FFFFFF",
-            bg="#07172C",
+            bg="#8B0000",
         ).pack(anchor=tk.W)
 
         tk.Label(
             title_box,
-            text="Tác giả: Trần Văn Khoa - Kiểm tra viên / VKSND TP.HCM  •  Phiên bản v1.1 Offline",
+            text="Tác giả: Trần Văn Khoa - Kiểm tra viên / VKSND TP.HCM  •  Trợ lý: Trần Huỳnh Minh Trí  •  Phiên bản v2.1 Offline",
             font=("Segoe UI", 8, "italic"),
-            fg="#93C5FD",
-            bg="#07172C",
+            fg="#FEF08A",
+            bg="#8B0000",
         ).pack(anchor=tk.W, pady=(2, 0))
 
         # Khối huy hiệu & châm ngôn ngành bên phải
-        right_box = tk.Frame(header_content, bg="#07172C")
+        right_box = tk.Frame(header_content, bg="#8B0000")
         right_box.pack(side=tk.RIGHT, fill=tk.Y)
 
         tk.Label(
             right_box,
             text="BẢO MẬT OFFLINE 100%",
             font=("Segoe UI", 8, "bold"),
-            fg="#6EE7B7",
-            bg="#064E3B",
+            fg="#FEF08A",
+            bg="#7F1D1D",
             padx=8,
             pady=2,
             relief=tk.FLAT
@@ -3157,7 +3679,7 @@ class QLAHSApp(tk.Tk):
             text="★ CÔNG MINH - CHÍNH TRỰC - KHÁCH QUAN - THẬN TRỌNG - KHIÊM TỐN ★",
             font=("Segoe UI", 9, "bold"),
             fg="#FEF08A",
-            bg="#831843",
+            bg="#991B1B",
             padx=10,
             pady=3,
             relief=tk.GROOVE,
@@ -3168,8 +3690,8 @@ class QLAHSApp(tk.Tk):
             right_box,
             text="",
             font=("Segoe UI", 9, "bold"),
-            fg="#E0F2FE",
-            bg="#0F2942",
+            fg="#FEF08A",
+            bg="#7F1D1D",
             padx=10,
             pady=2,
             relief=tk.FLAT,
@@ -3178,31 +3700,31 @@ class QLAHSApp(tk.Tk):
         self._update_header_clock()
 
         # 2. THANH BẢN QUYỀN CHÂN TRANG (Footer Bar) - Ghim cố định đáy ứng dụng trước khi chia Sidebar + Workspace
-        footer_bar = tk.Frame(self, bg="#07172C", padx=16, pady=4, relief=tk.RIDGE, bd=1)
+        footer_bar = tk.Frame(self, bg="#450A0A", padx=16, pady=4, relief=tk.RIDGE, bd=1)
         footer_bar.pack(side=tk.BOTTOM, fill=tk.X)
 
         tk.Label(
             footer_bar,
             text="© Bản quyền phần mềm Chuẩn hóa & Đối chiếu QLAHS Offline | VKSND TP.HCM",
             font=("Segoe UI", 8),
-            fg="#94A3B8",
-            bg="#07172C",
+            fg="#FDE68A",
+            bg="#450A0A",
         ).pack(side=tk.LEFT)
 
         self.lbl_footer_author = tk.Label(
             footer_bar,
-            text=f"Phát triển bởi: {CURRENT_CONFIG.get('author_title', 'Trần Văn Khoa - Kiểm tra viên / VKSND TP.HCM')}",
+            text=f"Phát triển bởi: {CURRENT_CONFIG.get('author_title', 'Trần Văn Khoa - Kiểm tra viên / VKSND TP.HCM')}  •  Trợ lý: Trần Huỳnh Minh Trí",
             font=("Segoe UI", 8, "italic"),
             fg="#FBBF24",
-            bg="#07172C",
+            bg="#450A0A",
         )
         self.lbl_footer_author.pack(side=tk.RIGHT)
 
-        # 3. KHUNG THÂN CHÍNH: SIDEBAR TRÁI + VÙNG LÀM VIỆC PHẢI
-        body_container = tk.Frame(self, bg="#F1F5F9")
+        # 3. KHUNG THÂN CHÍNH: SIDEBAR TRÁI (ĐỎ SẪM) + VÙNG LÀM VIỆC PHẢI (KEM ẤM)
+        body_container = tk.Frame(self, bg="#FFFBEB")
         body_container.pack(fill=tk.BOTH, expand=True)
 
-        sidebar = tk.Frame(body_container, bg="#0F172A", width=232)
+        sidebar = tk.Frame(body_container, bg="#450A0A", width=236)
         sidebar.pack(side=tk.LEFT, fill=tk.Y)
         sidebar.pack_propagate(False)
 
@@ -3211,13 +3733,13 @@ class QLAHSApp(tk.Tk):
                 parent_sb,
                 text=label_text,
                 font=("Segoe UI", 8, "bold"),
-                fg="#64748B",
-                bg="#0F172A",
+                fg="#FDE68A",
+                bg="#450A0A",
                 anchor="w",
                 padx=14,
-            ).pack(fill=tk.X, pady=(top_pad, 3))
+            ).pack(fill=tk.X, pady=(top_pad, 4))
 
-        def _add_sidebar_btn(parent_sb, text, command, bg="#0F172A", fg="#E2E8F0", hover_bg="#1E293B", bold=False):
+        def _add_sidebar_btn(parent_sb, text, command, bg="#450A0A", fg="#FEF3C7", hover_bg="#7F1D1D", bold=False):
             btn = tk.Button(
                 parent_sb,
                 text=text,
@@ -3228,54 +3750,86 @@ class QLAHSApp(tk.Tk):
                 activeforeground="#FFFFFF",
                 anchor="w",
                 padx=14,
-                pady=6,
+                pady=8,
                 relief=tk.FLAT,
                 bd=0,
                 cursor="hand2",
                 command=command,
             )
-            btn.pack(fill=tk.X, padx=8, pady=1)
+            btn.pack(fill=tk.X, padx=8, pady=2)
             btn.bind("<Enter>", lambda _e, b=btn, hb=hover_bg: b.config(bg=hb))
             btn.bind("<Leave>", lambda _e, b=btn, ob=bg: b.config(bg=ob))
             return btn
 
         def _add_sidebar_divider(parent_sb):
-            tk.Frame(parent_sb, bg="#1E293B", height=1).pack(fill=tk.X, padx=12, pady=6)
+            tk.Frame(parent_sb, bg="#7F1D1D", height=1).pack(fill=tk.X, padx=12, pady=8)
 
-        _add_sidebar_section(sidebar, "NẠP DỮ LIỆU", top_pad=12)
-        _add_sidebar_btn(sidebar, "📂  Chọn File (.xlsx)", self.on_open_excel, bg="#1D4ED8", fg="#FFFFFF", hover_bg="#2563EB", bold=True)
-        _add_sidebar_btn(sidebar, "📋  Dán từ Clipboard", self.on_paste_clipboard)
-        _add_sidebar_btn(sidebar, "🗑️  Xóa danh sách", self.on_clear, fg="#94A3B8")
+        # Group 1: HỒ SƠ QLAHS (3 nút gộp tinh gọn)
+        _add_sidebar_section(sidebar, "HỒ SƠ QLAHS", top_pad=14)
+        _add_sidebar_btn(sidebar, "📂  Nạp & Hợp Nhất Dữ Liệu", self._open_load_hub, bg="#991B1B", fg="#FFFFFF", hover_bg="#B91C1C", bold=True)
+        _add_sidebar_btn(sidebar, "📊  Phân Tích & Trích Yếu", self._open_analysis_hub, bg="#450A0A", fg="#FEF08A", hover_bg="#7F1D1D", bold=True)
+        _add_sidebar_btn(sidebar, "⚡  Xuất Báo Cáo & Poster", self._open_export_hub, bg="#B45309", fg="#FFFFFF", hover_bg="#D97706", bold=True)
 
+        # Group 2: CHUYÊN ĐỀ ĐỘC LẬP (Luồng B - Giữ nguyên)
         _add_sidebar_divider(sidebar)
-        _add_sidebar_section(sidebar, "XUẤT BÁO CÁO", top_pad=2)
-        _add_sidebar_btn(sidebar, "📥  Xuất Excel & Chart", self.on_export_excel, bg="#059669", fg="#FFFFFF", hover_bg="#047857", bold=True)
-        _add_sidebar_btn(sidebar, "📑  Xuất Theo Yêu Cầu", self.on_custom_list_export)
+        _add_sidebar_section(sidebar, "CHUYÊN ĐỀ ĐỘC LẬP", top_pad=2)
+        _add_sidebar_btn(sidebar, "⏱️  Tổng Hợp Quá Hạn", self.on_overdue_summary, bg="#991B1B", fg="#FEF08A", hover_bg="#B91C1C", bold=True)
+        _add_sidebar_btn(sidebar, "📁  Hồ Sơ KS Điện Tử", self.on_hsksdt, bg="#7F1D1D", fg="#FDE68A", hover_bg="#991B1B", bold=True)
 
-        _add_sidebar_divider(sidebar)
-        _add_sidebar_section(sidebar, "CÔNG CỤ NGHIỆP VỤ", top_pad=2)
-        _add_sidebar_btn(sidebar, "⚡  Đối Chiếu Hợp Nhất", self.on_reconcile_multiple_files)
-        _add_sidebar_btn(sidebar, "🔗  Bù Đắp Đơn Vị", self.on_enrich_units_from_reference)
-        _add_sidebar_btn(sidebar, "🔄  Biến Động 2 Kỳ (Diff)", self.on_diff_analysis)
-        _add_sidebar_btn(sidebar, "📝  Trích Yếu Báo Cáo", self.on_report_summary)
-        _add_sidebar_btn(sidebar, "⏱️  Tổng Hợp Quá Hạn", self.on_overdue_summary, bg="#7F1D1D", fg="#FEE2E2", hover_bg="#991B1B", bold=True)
-        _add_sidebar_btn(sidebar, "📁 8. Hồ sơ KS Điện tử", self.on_hsksdt, bg="#1E3A8A", fg="#DBEAFE", hover_bg="#1D4ED8", bold=True)
-
-        # Nhóm Xem & Hệ thống ghim ở đáy Sidebar
-        sidebar_bottom = tk.Frame(sidebar, bg="#0F172A")
+        # Group 3: HỆ THỐNG (ghim ở đáy Sidebar)
+        sidebar_bottom = tk.Frame(sidebar, bg="#450A0A")
         sidebar_bottom.pack(side=tk.BOTTOM, fill=tk.X, pady=(0, 10))
         _add_sidebar_divider(sidebar_bottom)
-        _add_sidebar_section(sidebar_bottom, "XEM & HỆ THỐNG", top_pad=2)
-        self.btn_dashboard = _add_sidebar_btn(sidebar_bottom, "📈  Dashboard Đối Chiếu", self.show_reconciliation_dashboard)
-        _add_sidebar_btn(sidebar_bottom, "📊  Ma Trận Pivot", lambda: self.notebook.select(1))
-        _add_sidebar_btn(sidebar_bottom, "⚙️  Cài Đặt Quy Tắc", self.on_open_settings)
+        _add_sidebar_section(sidebar_bottom, "HỆ THỐNG", top_pad=2)
+        self.btn_dashboard = None
+        sys_row = tk.Frame(sidebar_bottom, bg="#450A0A")
+        sys_row.pack(fill=tk.X, padx=8, pady=2)
 
-        # VÙNG LÀM VIỆC CHÍNH BÊN PHẢI
-        workspace = tk.Frame(body_container, bg="#F1F5F9")
+        btn_settings = tk.Button(
+            sys_row,
+            text="⚙️  Cài Đặt Quy Tắc",
+            font=("Segoe UI", 9, "normal"),
+            bg="#450A0A",
+            fg="#FDE68A",
+            activebackground="#7F1D1D",
+            activeforeground="#FFFFFF",
+            anchor="w",
+            padx=14,
+            pady=8,
+            relief=tk.FLAT,
+            bd=0,
+            cursor="hand2",
+            command=self.on_open_settings,
+        )
+        btn_settings.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        btn_settings.bind("<Enter>", lambda _e, b=btn_settings: b.config(bg="#7F1D1D"))
+        btn_settings.bind("<Leave>", lambda _e, b=btn_settings: b.config(bg="#450A0A"))
+
+        self.btn_sound_test = tk.Button(
+            sys_row,
+            text="🔊",
+            font=("Segoe UI", 10, "normal"),
+            bg="#450A0A",
+            fg="#FDE68A",
+            activebackground="#7F1D1D",
+            activeforeground="#FFFFFF",
+            padx=8,
+            pady=8,
+            relief=tk.FLAT,
+            bd=0,
+            cursor="hand2",
+            command=lambda: play_startup_sound(force=True),
+        )
+        self.btn_sound_test.pack(side=tk.RIGHT, padx=(2, 0))
+        self.btn_sound_test.bind("<Enter>", lambda _e, b=self.btn_sound_test: b.config(bg="#7F1D1D"))
+        self.btn_sound_test.bind("<Leave>", lambda _e, b=self.btn_sound_test: b.config(bg="#450A0A"))
+
+        # VÙNG LÀM VIỆC CHÍNH BÊN PHẢI (Warm Cream)
+        workspace = tk.Frame(body_container, bg="#FFFBEB")
         workspace.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         # 4. THANH THẺ KPI TỔNG HỢP (5 Khối trực quan)
-        kpi_bar = tk.Frame(workspace, bg="#F1F5F9", pady=8, padx=12)
+        kpi_bar = tk.Frame(workspace, bg="#FFFBEB", pady=8, padx=12)
         kpi_bar.pack(fill=tk.X)
 
         self.kpi_cards = {}
@@ -3312,18 +3866,18 @@ class QLAHSApp(tk.Tk):
             self.kpi_cards[key] = val_lbl
 
         # 5. Dải chọn nhanh Danh sách chuyên đề & Mẫu ảnh báo cáo (gọn 1 thanh sạch sẽ)
-        toolbar_wrap = tk.Frame(workspace, bg="#FFFFFF", pady=6, padx=12, relief=tk.SOLID, bd=1, highlightbackground="#CBD5E1", highlightthickness=1)
+        toolbar_wrap = tk.Frame(workspace, bg="#FFFDF7", pady=6, padx=12, relief=tk.SOLID, bd=1, highlightbackground="#F59E0B", highlightthickness=1)
         toolbar_wrap.pack(fill=tk.X, padx=16, pady=(0, 6))
 
-        quick_bar = tk.Frame(toolbar_wrap, bg="#FFFFFF")
+        quick_bar = tk.Frame(toolbar_wrap, bg="#FFFDF7")
         quick_bar.pack(fill=tk.X)
 
         tk.Label(
             quick_bar,
             text="📋 Danh sách nhanh:",
             font=("Segoe UI", 9, "bold"),
-            bg="#FFFFFF",
-            fg="#1E293B",
+            bg="#FFFDF7",
+            fg="#7F1D1D",
         ).pack(side=tk.LEFT)
 
         try:
@@ -3352,8 +3906,8 @@ class QLAHSApp(tk.Tk):
             quick_bar,
             text="🎨 Mẫu ảnh:",
             font=("Segoe UI", 9, "bold"),
-            bg="#FFFFFF",
-            fg="#1E293B",
+            bg="#FFFDF7",
+            fg="#7F1D1D",
         ).pack(side=tk.LEFT)
 
         quick_tpl_labels = [lbl for _, lbl in sorted(POSTER_TEMPLATE_NAMES.items())]
@@ -3398,15 +3952,15 @@ class QLAHSApp(tk.Tk):
             command=self.on_quick_export_png,
         ).pack(side=tk.LEFT)
 
-        status_row = tk.Frame(toolbar_wrap, bg="#FFFFFF")
+        status_row = tk.Frame(toolbar_wrap, bg="#FFFDF7")
         status_row.pack(fill=tk.X, pady=(4, 0))
 
         self.lbl_status = tk.Label(
             status_row,
             text="Hệ thống sẵn sàng xử lý dữ liệu hồ sơ vụ án - bị can.",
             font=("Segoe UI", 9, "italic"),
-            bg="#FFFFFF",
-            fg="#64748B",
+            bg="#FFFDF7",
+            fg="#78350F",
         )
         self.lbl_status.pack(side=tk.LEFT)
 
@@ -3415,12 +3969,12 @@ class QLAHSApp(tk.Tk):
         self.notebook.pack(fill=tk.BOTH, expand=True, padx=16, pady=(0, 8))
 
         # Tab 1: Danh sách chuẩn hóa
-        self.tab_table = tk.Frame(self.notebook, bg="#FFFFFF")
+        self.tab_table = tk.Frame(self.notebook, bg="#FFFDF7")
         self.notebook.add(self.tab_table, text="📋 Danh Sách Hồ Sơ Vụ Án Chuẩn Hóa")
         self._build_table_tab(self.tab_table)
 
         # Tab 2: Bảng Pivot Table Tổng hợp Điều hành
-        self.tab_pivot = tk.Frame(self.notebook, bg="#FFFFFF")
+        self.tab_pivot = tk.Frame(self.notebook, bg="#FFFDF7")
         self.notebook.add(self.tab_pivot, text="📊 Bảng Pivot Table Ma Trận Điều Hành Lãnh Đạo")
         self._build_pivot_tab(self.tab_pivot)
 
@@ -5191,6 +5745,104 @@ class QLAHSApp(tk.Tk):
             except Exception:
                 pass
 
+    def _open_load_hub(self):
+        """Compact Red-Gold modal for Stream A data loading & merging."""
+        dlg = tk.Toplevel(self)
+        dlg.title("📂 Nạp & Hợp Nhất Dữ Liệu QLAHS")
+        dlg.geometry("450x330")
+        dlg.resizable(False, False)
+        dlg.transient(self)
+        dlg.configure(bg="#FFFDF7")
+
+        header = tk.Frame(dlg, bg="#8B0000", padx=16, pady=10)
+        header.pack(fill=tk.X)
+        tk.Label(header, text="📂 NẠP & HỢP NHẤT DỮ LIỆU QLAHS", font=("Segoe UI", 11, "bold"), fg="#FEF08A", bg="#8B0000").pack(anchor="w")
+        tk.Label(header, text="Chọn nguồn dữ liệu đầu vào cho bảng hồ sơ QLAHS hiện hành", font=("Segoe UI", 8, "italic"), fg="#FDE68A", bg="#8B0000").pack(anchor="w")
+        tk.Frame(dlg, bg="#F59E0B", height=3).pack(fill=tk.X)
+
+        body = tk.Frame(dlg, bg="#FFFDF7", padx=20, pady=16)
+        body.pack(fill=tk.BOTH, expand=True)
+
+        def _launch(fn):
+            dlg.destroy()
+            fn()
+
+        actions = [
+            ("📂  Chọn File Excel (.xlsx)", self.on_open_excel, "#991B1B", "#FFFFFF"),
+            ("📋  Dán từ Clipboard", self.on_paste_clipboard, "#B45309", "#FFFFFF"),
+            ("⚡  Đối Chiếu Hợp Nhất Nhiều File", self.on_reconcile_multiple_files, "#7F1D1D", "#FEF08A"),
+            ("🗑️  Xóa danh sách đang nạp", self.on_clear, "#450A0A", "#FECACA"),
+        ]
+        for label, cb, bg_c, fg_c in actions:
+            tk.Button(
+                body,
+                text=label,
+                font=("Segoe UI", 10, "bold"),
+                bg=bg_c,
+                fg=fg_c,
+                activebackground="#8B0000",
+                activeforeground="#FFFFFF",
+                anchor="w",
+                padx=14,
+                pady=8,
+                relief=tk.FLAT,
+                cursor="hand2",
+                command=lambda f=cb: _launch(f),
+            ).pack(fill=tk.X, pady=4)
+
+        dlg.grab_set()
+        dlg.focus_set()
+
+    def _open_analysis_hub(self):
+        """Open the unified 3-tab Red-Gold Analysis & Summary Hub."""
+        AnalysisAndSummaryDialog(self, app=self)
+
+    def _open_export_hub(self):
+        """Compact Red-Gold modal for Stream A Excel & Poster export."""
+        dlg = tk.Toplevel(self)
+        dlg.title("⚡ Xuất Báo Cáo & Poster QLAHS")
+        dlg.geometry("450x235")
+        dlg.resizable(False, False)
+        dlg.transient(self)
+        dlg.configure(bg="#FFFDF7")
+
+        header = tk.Frame(dlg, bg="#8B0000", padx=16, pady=10)
+        header.pack(fill=tk.X)
+        tk.Label(header, text="⚡ XUẤT BÁO CÁO & POSTER QLAHS", font=("Segoe UI", 11, "bold"), fg="#FEF08A", bg="#8B0000").pack(anchor="w")
+        tk.Label(header, text="Chọn hình thức xuất báo cáo tổng hợp hoặc danh sách chuyên đề", font=("Segoe UI", 8, "italic"), fg="#FDE68A", bg="#8B0000").pack(anchor="w")
+        tk.Frame(dlg, bg="#F59E0B", height=3).pack(fill=tk.X)
+
+        body = tk.Frame(dlg, bg="#FFFDF7", padx=20, pady=18)
+        body.pack(fill=tk.BOTH, expand=True)
+
+        def _launch(fn):
+            dlg.destroy()
+            fn()
+
+        actions = [
+            ("📥  Xuất Excel Tổng & Biểu Đồ", self.on_export_excel, "#991B1B", "#FFFFFF"),
+            ("📑  Xuất Chuyên Đề / Poster Theo Yêu Cầu", self.on_custom_list_export, "#B45309", "#FFFFFF"),
+        ]
+        for label, cb, bg_c, fg_c in actions:
+            tk.Button(
+                body,
+                text=label,
+                font=("Segoe UI", 10, "bold"),
+                bg=bg_c,
+                fg=fg_c,
+                activebackground="#8B0000",
+                activeforeground="#FFFFFF",
+                anchor="w",
+                padx=14,
+                pady=10,
+                relief=tk.FLAT,
+                cursor="hand2",
+                command=lambda f=cb: _launch(f),
+            ).pack(fill=tk.X, pady=5)
+
+        dlg.grab_set()
+        dlg.focus_set()
+
     def on_diff_analysis(self):
         """Mở hộp thoại so sánh biến động giữa 2 kỳ báo cáo (Diff Analysis)."""
         DiffAnalysisDialog(self, current_records=self.records, current_format=self.data_format)
@@ -5222,7 +5874,7 @@ class QLAHSApp(tk.Tk):
         """Áp dụng các cấu hình mới trực tiếp lên giao diện đang chạy."""
         agency = new_cfg.get("agency_name", DEFAULT_APP_CONFIG["agency_name"])
         author = new_cfg.get("author_title", DEFAULT_APP_CONFIG["author_title"])
-        self.title(f"{agency} - Hệ thống Chuẩn hóa & Đối Chiếu QLAHS (Version 1.1 Offline)")
+        self.title(f"{agency} - Hệ thống Chuẩn hóa & Đối Chiếu QLAHS (Version 2.1 Offline)")
         if hasattr(self, "lbl_footer_author"):
             self.lbl_footer_author.config(text=f"Phát triển bởi: {author}")
         # Cập nhật lại views nếu đang có records
@@ -5252,259 +5904,4 @@ class QLAHSApp(tk.Tk):
             pass
 
 
-class OverdueSummaryDialog(tk.Toplevel):
-    """Cửa sổ độc lập để Tổng hợp Quá hạn (Vụ án, Tạm giữ, Tạm giam, Nguồn tin) và xuất DATA TỔNG + 4 Poster."""
-
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.title("⏱️ Tổng Hợp Danh Sách Quá Hạn & Đối Chiếu Giải Trình (DATA TỔNG)")
-        self.geometry("820x620")
-        self.configure(bg="#F8FAFC")
-        self.transient(parent)
-
-        self._dataset = None
-        self._pivots = None
-        self._exp_map = {}
-        self._loading_dlg = None
-
-        self.source_var = tk.StringVar()
-        self.explain_var = tk.StringVar()
-        self.min_days_var = tk.StringVar(value="15")
-        self.tpl_var = tk.StringVar(value=POSTER_TEMPLATE_NAMES.get(1, "1. Cổ điển VKS (Xanh Navy - Vàng đồng)"))
-
-        self._build_ui()
-
-    def _build_ui(self):
-        hdr = tk.Frame(self, bg="#991B1B", pady=12, padx=16)
-        hdr.pack(fill=tk.X)
-        tk.Label(
-            hdr,
-            text="⏱️ TỔNG HỢP DANH SÁCH QUÁ HẠN & ĐỐI CHIẾU GIẢI TRÌNH",
-            font=("Segoe UI", 13, "bold"),
-            bg="#991B1B",
-            fg="white",
-        ).pack(anchor="w")
-        tk.Label(
-            hdr,
-            text="Gộp DATA VA + TẠM GIỮ + TẠM GIAM + NGUỒN TIN → Xuất DATA TỔNG.xlsx (8 sheet) & 4 Ảnh PNG Poster",
-            font=("Segoe UI", 9),
-            bg="#991B1B",
-            fg="#FEE2E2",
-        ).pack(anchor="w")
-
-        frm = tk.Frame(self, bg="#F8FAFC", padx=16, pady=12)
-        frm.pack(fill=tk.BOTH, expand=True)
-
-        # 1. Chọn nguồn quá hạn (Thư mục hoặc .zip)
-        r1 = tk.Frame(frm, bg="#F8FAFC")
-        r1.pack(fill=tk.X, pady=4)
-        tk.Label(r1, text="1. Nguồn dữ liệu quá hạn:", font=("Segoe UI", 9, "bold"), bg="#F8FAFC", width=22, anchor="w").pack(side=tk.LEFT)
-        tk.Entry(r1, textvariable=self.source_var, font=("Segoe UI", 9)).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=6)
-        tk.Button(r1, text="📁 Thư mục", command=self._pick_folder, bg="#E2E8F0", relief=tk.FLAT, padx=8, cursor="hand2").pack(side=tk.LEFT, padx=2)
-        tk.Button(r1, text="🗜️ File .ZIP", command=self._pick_zip, bg="#E2E8F0", relief=tk.FLAT, padx=8, cursor="hand2").pack(side=tk.LEFT)
-
-        # 2. Chọn file giải trình
-        r2 = tk.Frame(frm, bg="#F8FAFC")
-        r2.pack(fill=tk.X, pady=4)
-        tk.Label(r2, text="2. File Giải trình (.xlsx):", font=("Segoe UI", 9, "bold"), bg="#F8FAFC", width=22, anchor="w").pack(side=tk.LEFT)
-        tk.Entry(r2, textvariable=self.explain_var, font=("Segoe UI", 9)).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=6)
-        tk.Button(r2, text="📄 Chọn File", command=self._pick_explain, bg="#E2E8F0", relief=tk.FLAT, padx=8, cursor="hand2").pack(side=tk.LEFT)
-
-        # 3. Tùy chọn
-        r3 = tk.Frame(frm, bg="#F8FAFC")
-        r3.pack(fill=tk.X, pady=6)
-        tk.Label(r3, text="Lọc Nguồn tin quá hạn >=", font=("Segoe UI", 9), bg="#F8FAFC").pack(side=tk.LEFT)
-        tk.Entry(r3, textvariable=self.min_days_var, width=5, font=("Segoe UI", 9), justify="center").pack(side=tk.LEFT, padx=4)
-        tk.Label(r3, text="ngày   |   Mẫu Poster:", font=("Segoe UI", 9), bg="#F8FAFC").pack(side=tk.LEFT)
-        tpl_combo = ttk.Combobox(r3, textvariable=self.tpl_var, values=list(POSTER_TEMPLATE_NAMES.values()), state="readonly", width=36)
-        tpl_combo.pack(side=tk.LEFT, padx=6)
-
-        # Nút chạy
-        act = tk.Frame(frm, bg="#F8FAFC", pady=8)
-        act.pack(fill=tk.X)
-        self.btn_run = tk.Button(
-            act, text="🚀 Chạy Tổng Hợp & Đối Chiếu", font=("Segoe UI", 10, "bold"),
-            bg="#1E3A8A", fg="white", padx=14, pady=6, relief=tk.FLAT, cursor="hand2", command=self._run_process
-        )
-        self.btn_run.pack(side=tk.LEFT)
-
-        self.btn_export_all = tk.Button(
-            act, text="⚡ Xuất DATA TỔNG.xlsx + 4 Ảnh Poster", font=("Segoe UI", 10, "bold"),
-            bg="#059669", fg="white", padx=14, pady=6, relief=tk.FLAT, cursor="hand2", state=tk.DISABLED, command=self._export_all
-        )
-        self.btn_export_all.pack(side=tk.LEFT, padx=8)
-
-        # Log / Kết quả
-        self.txt_log = tk.Text(frm, font=("Consolas", 9), bg="#FFFFFF", fg="#0F172A", relief=tk.SOLID, borderwidth=1, height=18)
-        self.txt_log.pack(fill=tk.BOTH, expand=True, pady=(6, 0))
-        self._log("Chọn Thư mục/ZIP quá hạn và File Giải trình (.xlsx), sau đó bấm 'Chạy Tổng Hợp & Đối Chiếu'.")
-
-    def _log(self, msg: str):
-        self.txt_log.insert(tk.END, msg + "\n")
-        self.txt_log.see(tk.END)
-
-    def _pick_folder(self):
-        p = filedialog.askdirectory(title="Chọn thư mục chứa DATA VA, TẠM GIAM, TẠM GIỮ, NGUỒN TIN.xlsx", parent=self)
-        if p:
-            self.source_var.set(p)
-
-    def _pick_zip(self):
-        p = filedialog.askopenfilename(title="Chọn file .ZIP dữ liệu quá hạn", filetypes=[("Zip files", "*.zip")], parent=self)
-        if p:
-            self.source_var.set(p)
-
-    def _pick_explain(self):
-        p = filedialog.askopenfilename(title="Chọn File Giải trình (.xlsx)", filetypes=[("Excel files", "*.xlsx")], parent=self)
-        if p:
-            self.explain_var.set(p)
-
-    def _show_loading(self, title: str, message: str, subtext: str = ""):
-        self._close_loading()
-        dlg = LoadingDialog(self, title=title, message=message)
-        if subtext:
-            dlg.update_message(message, subtext)
-        self._loading_dlg = dlg
-        return dlg
-
-    def _update_loading(self, message: str, subtext: str = ""):
-        dlg = self._loading_dlg
-        if dlg is not None:
-            dlg.update_message(message, subtext)
-
-    def _close_loading(self):
-        dlg = self._loading_dlg
-        self._loading_dlg = None
-        if dlg is not None:
-            dlg.close()
-
-    def _run_process(self):
-        src = self.source_var.get().strip()
-        exp = self.explain_var.get().strip()
-        if not src or not os.path.exists(src):
-            messagebox.showwarning("Thiếu nguồn", "Vui lòng chọn Thư mục hoặc file .ZIP dữ liệu quá hạn.", parent=self)
-            return
-        try:
-            min_days = int(self.min_days_var.get().strip() or "15")
-        except ValueError:
-            min_days = 15
-
-        self.btn_run.config(state=tk.DISABLED)
-        self.btn_export_all.config(state=tk.DISABLED)
-        self.txt_log.delete("1.0", tk.END)
-        self._log("⏳ Đang quét dữ liệu và đối chiếu...")
-        self._show_loading(
-            "Tổng hợp Danh sách Quá hạn",
-            "Đang quét dữ liệu và đối chiếu giải trình...",
-            "Bước 1/3: Đang nạp File Giải trình...",
-        )
-
-        def worker():
-            try:
-                from qlahs_app.overdue_aggregator import (
-                    compute_pivot_summary,
-                    parse_explanation_file,
-                    reconcile_overdue_dataset,
-                    scan_overdue_source,
-                )
-                exp_map = parse_explanation_file(exp) if exp and os.path.isfile(exp) else {}
-                self.after(
-                    0,
-                    lambda: self._update_loading(
-                        "Đang quét dữ liệu Vụ án, Tạm giữ, Tạm giam, Nguồn tin...",
-                        "Bước 2/3: Đang đọc & chuẩn hóa dữ liệu nguồn...",
-                    ),
-                )
-                ds = scan_overdue_source(src, min_tin_bao_days=min_days)
-                self.after(
-                    0,
-                    lambda: self._update_loading(
-                        "Đang đối chiếu giải trình & tính bảng Pivot...",
-                        "Bước 3/3: Đang tổng hợp số liệu theo đơn vị...",
-                    ),
-                )
-                reconcile_overdue_dataset(ds, exp_map)
-                pivots = {
-                    "vuan": compute_pivot_summary(ds.vu_an_rows, with_stages=True),
-                    "tamgiu": compute_pivot_summary(ds.tam_giu_rows, with_stages=False),
-                    "tamgiam": compute_pivot_summary(ds.tam_giam_rows, with_stages=True, excluded_stages={"Sơ thẩm"}),
-                    "tinbao": compute_pivot_summary(ds.nguon_tin_rows, with_stages=False),
-                }
-                self.after(0, lambda: self._on_done(ds, pivots, exp_map))
-            except Exception as exc:
-                self.after(0, lambda e=exc: self._on_error(e))
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _on_done(self, ds, pivots, exp_map):
-        self._close_loading()
-        self._dataset = ds
-        self._pivots = pivots
-        self._exp_map = exp_map
-        self.btn_run.config(state=tk.NORMAL)
-        self.btn_export_all.config(state=tk.NORMAL)
-
-        st = ds.stats
-        self._log(f"✅ Đã nạp File giải trình: {len(exp_map):,} khóa tra cứu.")
-        self._log(f"✅ DATA VỤ ÁN: {st['vu_an_count']} dòng (ĐÃ GIẢI TRÌNH: {sum(r['ĐÃ GIẢI TRÌNH'] for r in pivots['vuan'])})")
-        self._log(f"✅ DATA TẠM GIỮ: {st['tam_giu_count']} dòng")
-        self._log(f"✅ DATA TẠM GIAM: {st['tam_giam_count']} dòng (khử trùng từ {st['tam_giam_raw']} dòng gốc; ĐÃ GIẢI TRÌNH: {sum(r['ĐÃ GIẢI TRÌNH'] for r in pivots['tamgiam'])})")
-        self._log(f"✅ DATA NGUỒN TIN: {st['nguon_tin_count']} dòng (lọc từ {st['nguon_tin_raw']} dòng gốc; ĐÃ GIẢI TRÌNH: {sum(r['ĐÃ GIẢI TRÌNH'] for r in pivots['tinbao'])})")
-        if ds.warnings:
-            self._log("\n⚠️ CẢNH BÁO NHẬN DIỆN ĐƠN VỊ:")
-            for w in ds.warnings:
-                self._log(f"  - {w}")
-        self._log("\n👉 Hoàn tất đối chiếu! Bấm nút xanh '⚡ Xuất DATA TỔNG.xlsx + 4 Ảnh Poster' để chọn thư mục lưu kết quả.")
-
-    def _on_error(self, exc):
-        self._close_loading()
-        self.btn_run.config(state=tk.NORMAL)
-        if self._dataset:
-            self.btn_export_all.config(state=tk.NORMAL)
-        self._log(f"❌ Lỗi: {exc}")
-        messagebox.showerror("Lỗi xử lý", str(exc), parent=self)
-
-    def _export_all(self):
-        if not self._dataset:
-            return
-        out_dir = filedialog.askdirectory(title="Chọn thư mục lưu DATA TỔNG.xlsx và 4 Ảnh Poster", parent=self)
-        if not out_dir:
-            return
-        tpl_id = _template_id_from_label(self.tpl_var.get())
-        self.btn_export_all.config(state=tk.DISABLED)
-        self._log(f"\n⏳ Đang xuất DATA TỔNG.xlsx và 4 ảnh PNG Poster vào: {out_dir}")
-        self._show_loading(
-            "Xuất DATA TỔNG & Poster",
-            "Đang ghi file DATA TỔNG.xlsx và dựng PivotTable...",
-            "Bước 1/2: Đang xuất 8 sheet dữ liệu & PivotTable gốc qua Excel...",
-        )
-
-        def worker():
-            try:
-                from qlahs_app.overdue_aggregator import export_data_tong_xlsx, export_overdue_posters
-                stamp = datetime.now().strftime("%d%m%Y_%Hh%M")
-                out_xlsx = os.path.join(out_dir, f"DATA_TONG_{stamp}.xlsx")
-                pivots = export_data_tong_xlsx(self._dataset, out_xlsx)
-                self.after(
-                    0,
-                    lambda: self._update_loading(
-                        "Đang xuất 4 ảnh PNG Poster...",
-                        "Bước 2/2: Đang kết xuất hình ảnh Poster Vụ án, Tạm giữ, Tạm giam, Nguồn tin...",
-                    ),
-                )
-                pngs = export_overdue_posters(pivots, out_dir, template_id=tpl_id)
-                self.after(0, lambda: self._on_exported(out_xlsx, pngs))
-            except Exception as exc:
-                self.after(0, lambda e=exc: self._on_error(e))
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _on_exported(self, out_xlsx, pngs):
-        self._close_loading()
-        self.btn_export_all.config(state=tk.NORMAL)
-        self._log(f"🎉 Đã xuất Excel: {out_xlsx}")
-        for p in pngs:
-            self._log(f"🖼️ Đã xuất Poster: {p}")
-        messagebox.showinfo("Hoàn tất", f"Đã xuất xong DATA TỔNG.xlsx và {len(pngs)} ảnh PNG Poster!", parent=self)
-
-
-
+from qlahs_app.overdue_ui import OverdueSummaryDialog

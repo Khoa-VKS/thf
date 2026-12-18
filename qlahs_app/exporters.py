@@ -3317,7 +3317,7 @@ def generate_executive_brief_text(records, data_format="CASE", config=None):
 
     lines.append("=" * 78)
     lines.append(f"Người lập trích yếu báo cáo: {author}")
-    lines.append("Phần Mềm Chuẩn Hóa & Đối Chiếu Dữ Liệu QLAHS (Version 1.1 Offline)")
+    lines.append("Phần Mềm Chuẩn Hóa & Đối Chiếu Dữ Liệu QLAHS (Version 2.1 Offline)")
     return "\n".join(lines)
 
 
@@ -3620,11 +3620,17 @@ def filter_records_by_preset(records: list[dict], filter_type: str, unit_filter:
                 result.append(rec)
 
         elif ft == "can_bo_sung_ngay":
-            combined_low = " ".join(
+            combined = " ".join(
                 str(rec.get(k) or "")
-                for k in ("canh_bao_thoi_hieu", "canh_bao_chi_tiet_thoi_hieu", "muc_do_khan_cap", "trang_thai")
-            ).lower()
-            if _is_missing_thoi_hieu_date_text(combined_low):
+                for k in ("canh_bao_thoi_hieu", "canh_bao_chi_tiet_thoi_hieu", "muc_do_khan_cap", "trang_thai", "trang_thai_vu_an")
+            )
+            combined_low = combined.lower()
+            has_no_th_date = (
+                not str(rec.get("ngay_het_thoi_hieu") or "").strip()
+                and not _is_expired_thoi_hieu_text(combined, combined_low)
+                and "sắp hết" not in combined_low
+            )
+            if _is_missing_thoi_hieu_date_text(combined_low) or has_no_th_date:
                 result.append(rec)
 
         elif ft == "an_tdc":
@@ -3647,6 +3653,16 @@ def filter_records_by_preset(records: list[dict], filter_type: str, unit_filter:
     return result
 
 
+_CUSTOM_EXPORT_KEY_FALLBACKS = {
+    "toi_danh": ("dieu_luat", "toi_danh_hien_hanh"),
+    "dieu_luat": ("toi_danh",),
+    "trang_thai": ("trang_thai_vu_an", "ket_qua_giai_quyet"),
+    "trang_thai_vu_an": ("trang_thai",),
+    "so_ngay_thoi_hieu_con_lai": ("so_ngay_con_lai",),
+    "so_ngay_con_lai": ("so_ngay_thoi_hieu_con_lai",),
+}
+
+
 def _get_custom_export_value(rec: dict, key: str):
     if key.startswith("extra:"):
         extra = rec.get("extra_fields") or {}
@@ -3657,6 +3673,11 @@ def _get_custom_export_value(rec: dict, key: str):
         extra = rec.get("extra_fields") or {}
         if key in extra:
             val = extra.get(key, "")
+    if val is None or val == "":
+        for fb_key in _CUSTOM_EXPORT_KEY_FALLBACKS.get(key, ()):
+            fb_val = rec.get(fb_key, "")
+            if fb_val is not None and fb_val != "":
+                return fb_val
     return "" if val is None else val
 
 
@@ -4276,6 +4297,8 @@ def _render_poster_via_html(
     subtitle: str = "",
     grid: list[list[str]] | None = None,
     template_id: int = 1,
+    dept1: str = "",
+    dept2: str = "",
 ) -> bool:
     """Render ảnh PNG chất lượng cao từ trang HTML poster_template.html thông qua trình duyệt headless."""
     html_template_path = get_resource_path(os.path.join("qlahs_app", "poster_template.html"))
@@ -4313,6 +4336,10 @@ def _render_poster_via_html(
             "scale": 3,
             "template": max(1, min(8, int(template_id or 1))),
         }
+        if dept1:
+            payload["dept1"] = dept1
+        if dept2:
+            payload["dept2"] = dept2
         payload_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
         inject_script = f"<script>window.__AUTO_POSTER_DATA__ = {payload_json};</script>"
         rendered_html = html_content.replace("<!--__AUTO_POSTER_SCRIPT__-->", inject_script, 1)

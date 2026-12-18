@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 VIỆN KIỂM SÁT NHÂN DÂN THÀNH PHỐ HỒ CHÍ MINH
-HỆ THỐNG TỔNG HỢP VÀ XỬ LÝ DỮ LIỆU NTQLAHS (VERSION 1.1 OFFLINE)
+HỆ THỐNG TỔNG HỢP VÀ XỬ LÝ DỮ LIỆU NTQLAHS (VERSION 2.1 OFFLINE)
 ------------------------------------------------------------------------------
 Tệp khởi chạy chính (Entry Point) kết nối các module chuyên biệt trong gói `qlahs_app`:
 - `qlahs_app.config`      : Cấu hình, đường dẫn tài nguyên & danh mục cột chuẩn

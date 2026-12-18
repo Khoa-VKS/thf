@@ -47,6 +47,49 @@ def _is_file_locked(file_path):
         return True
 
 
+def _find_open_workbook(abs_path):
+    """Check if abs_path is already open in any active Excel instance via Windows ROT. Returns (excel, wb) or (None, None)."""
+    target = os.path.normcase(os.path.abspath(abs_path))
+    try:
+        import pythoncom
+        import win32com.client as win32
+
+        rot = pythoncom.GetRunningObjectTable()
+        ctx = pythoncom.CreateBindCtx(0)
+        for mk in rot:
+            try:
+                disp_name = mk.GetDisplayName(ctx, None)
+            except Exception:
+                continue
+            if not disp_name:
+                continue
+            try:
+                if os.path.normcase(os.path.abspath(disp_name)) == target:
+                    obj = rot.GetObject(mk)
+                    wb = win32.Dispatch(obj.QueryInterface(pythoncom.IID_IDispatch))
+                    excel = wb.Application
+                    return excel, wb
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+    try:
+        import win32com.client as win32
+
+        excel = win32.GetActiveObject("Excel.Application")
+        for wb in excel.Workbooks:
+            try:
+                wb_full = getattr(wb, "FullName", None) or getattr(wb, "Path", "")
+                if wb_full and os.path.normcase(os.path.abspath(wb_full)) == target:
+                    return excel, wb
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return None, None
+
+
 def _tint_note_cell(cell, val):
     """Highlight NOTE LÀM GIÀU DỮ LIỆU cell: light green if ĐÃ ĐÍNH KÈM / TẠM ỔN, light red otherwise."""
     norm_val = _norm(val)
@@ -86,13 +129,13 @@ def _to_excel_value(val, is_date_col=False):
     if s.lower() in ("nan", "none", "nat", "null", ""):
         return ""
     if is_date_col:
+        if hasattr(val, "strftime"):
+            return val.strftime("%Y-%m-%d")
         for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
             try:
-                return datetime.strptime(s[:10], fmt)
+                return datetime.strptime(s[:10], fmt).strftime("%Y-%m-%d")
             except Exception:
                 pass
-        if isinstance(val, datetime):
-            return val
     return val
 
 
@@ -391,31 +434,57 @@ def update_fixed_master_via_com(fixed_master_path, df_updates, mode="step2"):
         return False, {"error": "File Tổng cố định không tồn tại."}
 
     backup_path = _backup_fixed_file(fixed_master_path)
-    if _is_file_locked(fixed_master_path):
-        return False, {
-            "error": f"File '{os.path.basename(fixed_master_path)}' đang được mở trong Excel. Vui lòng đóng file lại rồi thử lại!",
-            "backup_path": backup_path,
-        }
-
     abs_path = os.path.abspath(fixed_master_path)
 
     excel = None
     wb = None
     ws_data = None
     tbl = None
+    attached_to_open_excel = False
+    orig_display_alerts = None
+    orig_screen_updating = None
     pythoncom.CoInitialize()
     try:
-        excel = win32.DispatchEx("Excel.Application")
-        excel.Visible = False
-        excel.DisplayAlerts = False
-        excel.ScreenUpdating = False
+        open_excel, open_wb = _find_open_workbook(abs_path)
+        if open_wb is not None:
+            if getattr(open_wb, "ReadOnly", False):
+                return False, {
+                    "error": f"File '{os.path.basename(fixed_master_path)}' mở ở chế độ Read-Only. Vui lòng đóng các cửa sổ Excel đang giữ file này rồi thử lại!",
+                    "backup_path": backup_path,
+                    "locked_or_readonly": True,
+                }
+            attached_to_open_excel = True
+            excel = open_excel
+            wb = open_wb
+            try:
+                orig_display_alerts = excel.DisplayAlerts
+                excel.DisplayAlerts = False
+            except Exception:
+                orig_display_alerts = None
+            try:
+                orig_screen_updating = excel.ScreenUpdating
+                excel.ScreenUpdating = False
+            except Exception:
+                orig_screen_updating = None
+        else:
+            if _is_file_locked(fixed_master_path):
+                return False, {
+                    "error": f"File '{os.path.basename(fixed_master_path)}' đang được mở trong Excel. Vui lòng đóng file lại rồi thử lại!",
+                    "backup_path": backup_path,
+                    "locked_or_readonly": True,
+                }
+            excel = win32.DispatchEx("Excel.Application")
+            excel.Visible = False
+            excel.DisplayAlerts = False
+            excel.ScreenUpdating = False
 
-        wb = excel.Workbooks.Open(abs_path)
-        if getattr(wb, "ReadOnly", False):
-            return False, {
-                "error": f"File '{os.path.basename(fixed_master_path)}' mở ở chế độ Read-Only. Vui lòng đóng các cửa sổ Excel đang giữ file này rồi thử lại!",
-                "backup_path": backup_path,
-            }
+            wb = excel.Workbooks.Open(abs_path)
+            if getattr(wb, "ReadOnly", False):
+                return False, {
+                    "error": f"File '{os.path.basename(fixed_master_path)}' mở ở chế độ Read-Only. Vui lòng đóng các cửa sổ Excel đang giữ file này rồi thử lại!",
+                    "backup_path": backup_path,
+                    "locked_or_readonly": True,
+                }
 
         for s in wb.Sheets:
             if s.Name.strip().upper() == "DATA":
@@ -480,6 +549,11 @@ def update_fixed_master_via_com(fixed_master_path, df_updates, mode="step2"):
                             if new_val != "":
                                 target_cell = ws_data.Cells(r_idx, col_map[cname])
                                 target_cell.Value = new_val
+                                if cname in date_col_names:
+                                    try:
+                                        target_cell.NumberFormat = "dd/mm/yyyy"
+                                    except Exception:
+                                        pass
                                 if cname == "NOTE LÀM GIÀU DỮ LIỆU":
                                     _tint_note_cell(target_cell, new_val)
                                 row_changed = True
@@ -508,6 +582,11 @@ def update_fixed_master_via_com(fixed_master_path, df_updates, mode="step2"):
                         if val != "":
                             target_cell = ws_data.Cells(new_r, c_idx)
                             target_cell.Value = val
+                            if cname in date_col_names:
+                                try:
+                                    target_cell.NumberFormat = "dd/mm/yyyy"
+                                except Exception:
+                                    pass
                             if mode == "step2" and cname == "NOTE LÀM GIÀU DỮ LIỆU":
                                 _tint_note_cell(target_cell, val)
                                 note_val_for_detail = str(val)
@@ -532,8 +611,14 @@ def update_fixed_master_via_com(fixed_master_path, df_updates, mode="step2"):
             new_ref = f"A1:{_col_letter(last_col)}{curr_end_row}"
             tbl.Resize(ws_data.Range(new_ref))
 
-        wb.RefreshAll()
-        excel.CalculateFull()
+        try:
+            wb.RefreshAll()
+        except Exception:
+            pass
+        try:
+            excel.CalculateFull()
+        except Exception:
+            pass
         wb.Save()
 
         return True, {
@@ -542,20 +627,33 @@ def update_fixed_master_via_com(fixed_master_path, df_updates, mode="step2"):
             "appended_count": appended_count,
             "total_rows": curr_end_row - 1,
             "changes_preview": changes_preview,
+            "synced_via_open_excel": attached_to_open_excel,
         }
     except Exception as e:
         return False, {"error": str(e), "backup_path": backup_path}
     finally:
-        try:
-            if wb is not None:
-                wb.Close(SaveChanges=False)
-        except Exception:
-            pass
-        try:
-            if excel is not None:
-                excel.Quit()
-        except Exception:
-            pass
+        if attached_to_open_excel:
+            try:
+                if excel is not None and orig_screen_updating is not None:
+                    excel.ScreenUpdating = orig_screen_updating
+            except Exception:
+                pass
+            try:
+                if excel is not None and orig_display_alerts is not None:
+                    excel.DisplayAlerts = orig_display_alerts
+            except Exception:
+                pass
+        else:
+            try:
+                if wb is not None:
+                    wb.Close(SaveChanges=False)
+            except Exception:
+                pass
+            try:
+                if excel is not None:
+                    excel.Quit()
+            except Exception:
+                pass
         try:
             del tbl
         except Exception:

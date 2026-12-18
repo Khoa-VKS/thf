@@ -4,6 +4,7 @@ build/
 dist/
 releases/
 backups/
+Backup/
 logs/
 hsksdt_config.json
 *.log

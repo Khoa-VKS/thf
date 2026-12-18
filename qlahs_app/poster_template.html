@@ -1575,20 +1575,209 @@
         return `VKSND_M${state.template}_${clean || "Poster"}_${String(d.getDate()).padStart(2, "0")}${String(d.getMonth() + 1).padStart(2, "0")}${d.getFullYear()}.png`;
       }
 
+      function setTemplate(tplId) {
+        const id = Math.max(1, Math.min(8, Number(tplId) || 1));
+        state.template = id;
+        for (let i = 1; i <= 8; i++) {
+          const btn = els["btnTpl" + i];
+          if (!btn) continue;
+          btn.classList.remove("active-m" + i);
+          if (i === id) btn.classList.add("active-m" + i);
+        }
+        drawPoster();
+      }
+
+      function formatNowSubtitle() {
+        const now = new Date();
+        const dd = String(now.getDate()).padStart(2, "0");
+        const mm = String(now.getMonth() + 1).padStart(2, "0");
+        const yyyy = now.getFullYear();
+        const hh = now.getHours();
+        const min = String(now.getMinutes()).padStart(2, "0");
+        return `CẬP NHẬT LÚC ${hh}h${min} NGÀY ${dd}/${mm}/${yyyy}`;
+      }
+
+      function bindEvents() {
+        for (let i = 1; i <= 8; i++) {
+          const btn = els["btnTpl" + i];
+          if (btn) btn.addEventListener("click", () => setTemplate(i));
+        }
+
+        if (els.presetBar) {
+          els.presetBar.addEventListener("click", (e) => {
+            const chip = e.target.closest("[data-preset]");
+            if (!chip) return;
+            const preset = PRESETS[chip.dataset.preset];
+            if (!preset) return;
+            els.presetBar.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
+            chip.classList.add("active");
+            state.title = preset.title;
+            state.subtitle = preset.subtitle;
+            state.rawData = preset.data;
+            els.inpTitle.value = state.title;
+            els.inpSubtitle.value = state.subtitle;
+            els.rawData.value = state.rawData;
+            drawPoster();
+            showToast("Đã nạp mẫu: " + chip.textContent.trim());
+          });
+        }
+
+        if (els.rawData) {
+          els.rawData.addEventListener("input", () => {
+            state.rawData = els.rawData.value;
+            drawPoster();
+          });
+        }
+        if (els.inpTitle) {
+          els.inpTitle.addEventListener("input", () => {
+            state.title = els.inpTitle.value;
+            drawPoster();
+          });
+        }
+        if (els.inpSubtitle) {
+          els.inpSubtitle.addEventListener("input", () => {
+            state.subtitle = els.inpSubtitle.value;
+            drawPoster();
+          });
+        }
+        if (els.inpDept1) {
+          els.inpDept1.addEventListener("input", () => {
+            state.dept1 = els.inpDept1.value;
+            drawPoster();
+          });
+        }
+        if (els.inpDept2) {
+          els.inpDept2.addEventListener("input", () => {
+            state.dept2 = els.inpDept2.value;
+            drawPoster();
+          });
+        }
+        if (els.selDeptPos) {
+          els.selDeptPos.addEventListener("change", () => {
+            state.deptPos = els.selDeptPos.value;
+            drawPoster();
+          });
+        }
+        if (els.selScale) {
+          els.selScale.addEventListener("change", () => {
+            state.scale = Number(els.selScale.value) || 3;
+            drawPoster();
+          });
+        }
+        if (els.rngDeptSize) {
+          els.rngDeptSize.addEventListener("input", () => {
+            state.deptSize = Number(els.rngDeptSize.value) || 13;
+            if (els.lblDeptSize) els.lblDeptSize.textContent = state.deptSize + "px";
+            drawPoster();
+          });
+        }
+
+        if (els.chkVietnameseTotal) {
+          els.chkVietnameseTotal.addEventListener("change", () => {
+            state.vietnameseTotal = els.chkVietnameseTotal.checked;
+            drawPoster();
+          });
+        }
+        if (els.chkAutoSum) {
+          els.chkAutoSum.addEventListener("change", () => {
+            state.autoSum = els.chkAutoSum.checked;
+            drawPoster();
+          });
+        }
+        if (els.chkShortenUnit) {
+          els.chkShortenUnit.addEventListener("change", () => {
+            state.shortenUnit = els.chkShortenUnit.checked;
+            drawPoster();
+          });
+        }
+        if (els.chkShowLogo) {
+          els.chkShowLogo.addEventListener("change", () => {
+            state.showLogo = els.chkShowLogo.checked;
+            drawPoster();
+          });
+        }
+
+        if (els.btnNow) {
+          els.btnNow.addEventListener("click", () => {
+            state.subtitle = formatNowSubtitle();
+            if (els.inpSubtitle) els.inpSubtitle.value = state.subtitle;
+            drawPoster();
+            showToast("Đã cập nhật thời gian hiện tại");
+          });
+        }
+
+        if (els.btnClearData) {
+          els.btnClearData.addEventListener("click", () => {
+            state.rawData = "";
+            if (els.rawData) els.rawData.value = "";
+            drawPoster();
+            showToast("Đã xóa trắng dữ liệu bảng");
+          });
+        }
+
+        if (els.btnPanicClear) {
+          els.btnPanicClear.addEventListener("click", () => {
+            state.rawData = "";
+            state.title = "";
+            state.subtitle = "";
+            if (els.rawData) els.rawData.value = "";
+            if (els.inpTitle) els.inpTitle.value = "";
+            if (els.inpSubtitle) els.inpSubtitle.value = "";
+            if (els.presetBar) {
+              els.presetBar.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
+            }
+            drawPoster();
+            showToast("Đã xóa sạch dữ liệu hiển thị");
+          });
+        }
+
+        if (els.btnDownload) {
+          els.btnDownload.addEventListener("click", () => {
+            const a = document.createElement("a");
+            a.download = slugifyFilename(state.title);
+            a.href = els.canvas.toDataURL("image/png");
+            a.click();
+            showToast("Đã tải ảnh PNG: " + a.download);
+          });
+        }
+
+        if (els.btnCopyImg) {
+          els.btnCopyImg.addEventListener("click", () => {
+            els.canvas.toBlob(async (blob) => {
+              if (!blob) {
+                showToast("Không tạo được ảnh để copy");
+                return;
+              }
+              try {
+                await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+                showToast("Đã copy ảnh vào Clipboard (Ctrl+V để dán Zalo)");
+              } catch (err) {
+                showToast("Trình duyệt không hỗ trợ copy ảnh trực tiếp, vui lòng dùng nút Tải ảnh PNG");
+              }
+            }, "image/png");
+          });
+        }
+      }
+
       if (window.__AUTO_POSTER_DATA__) {
         const d = window.__AUTO_POSTER_DATA__;
         if (d.title) state.title = d.title;
         if (d.subtitle) state.subtitle = d.subtitle;
+        if (d.dept1) state.dept1 = d.dept1;
+        if (d.dept2) state.dept2 = d.dept2;
         if (d.rawData) state.rawData = d.rawData;
         if (d.scale) state.scale = Number(d.scale) || 3;
         if (d.template) state.template = Math.max(1, Math.min(8, Number(d.template) || 1));
         els.inpTitle.value = state.title;
         els.inpSubtitle.value = state.subtitle;
+        if (els.inpDept1) els.inpDept1.value = state.dept1;
+        if (els.inpDept2) els.inpDept2.value = state.dept2;
         els.rawData.value = state.rawData;
         drawPoster();
         const outEl = document.getElementById("__autoPngOut");
         if (outEl) outEl.textContent = els.canvas.toDataURL("image/png");
       } else {
+        bindEvents();
         els.rawData.value = state.rawData;
         drawPoster();
       }

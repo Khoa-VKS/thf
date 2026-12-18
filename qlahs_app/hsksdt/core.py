@@ -36,9 +36,11 @@ QUY CHUẨN ĐỊNH DẠNG MASTER FILE (22 CỘT CHUẨN - ĐÃ BỎ HOÀN TOÀN
 - Áp dụng thống nhất cho cả File Tổng và File Danh sách kiểm tra
 """
 
+import json
 import os
 import re
 import shutil
+import tempfile
 import unicodedata
 from datetime import datetime, date, timedelta
 import pandas as pd
@@ -268,29 +270,49 @@ def get_best_case_sheet(wb):
 def load_existing_master_df(file_path):
     """
     Tải File Tổng sẵn có (ví dụ 11082026.xlsx có hơn 3200 vụ án):
+    - Đọc qua bản sao tạm để không bao giờ giữ khóa File Tổng gốc
     - Tự động tìm đúng Sheet 'DATA' chứa dữ liệu các vụ án (tránh đọc nhầm sheet báo cáo/tổng hợp chỉ có 27 dòng)
     - Chuẩn hóa tên cột
     - Lấy đủ 22 cột quy chuẩn
     - Chuẩn hóa cột ĐƠN VỊ: Chỉ giữ lại KHU VỰC và số (KHU VỰC 1, KHU VỰC 2...), PHÒNG và số (PHÒNG 1, PHÒNG 2...)
     """
-    wb = openpyxl.load_workbook(file_path, read_only=True)
-    best_sheet = None
-    for s in wb.sheetnames:
-        if s.strip().upper() == "DATA":
-            best_sheet = s
-            break
-    if not best_sheet:
-        max_rows = -1
-        best_sheet = wb.sheetnames[0]
+    tmp_file = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
+    tmp_path = tmp_file.name
+    tmp_file.close()
+    wb = None
+    try:
+        shutil.copy2(file_path, tmp_path)
+        wb = openpyxl.load_workbook(tmp_path, read_only=True)
+        best_sheet = None
         for s in wb.sheetnames:
-            ws = wb[s]
-            r_count = ws.max_row or 0
-            if r_count > max_rows:
-                max_rows = r_count
+            if s.strip().upper() == "DATA":
                 best_sheet = s
-    wb.close()
+                break
+        if not best_sheet:
+            max_rows = -1
+            best_sheet = wb.sheetnames[0]
+            for s in wb.sheetnames:
+                ws = wb[s]
+                r_count = ws.max_row or 0
+                if r_count > max_rows:
+                    max_rows = r_count
+                    best_sheet = s
+        wb.close()
+        wb = None
 
-    df = pd.read_excel(file_path, sheet_name=best_sheet)
+        df = pd.read_excel(tmp_path, sheet_name=best_sheet)
+    finally:
+        if wb is not None:
+            try:
+                wb.close()
+            except Exception:
+                pass
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except Exception:
+            pass
+
     df = normalize_column_names(df)
 
     for col in MASTER_COLUMNS:
@@ -1088,6 +1110,7 @@ def buoc_1_tong_hop_va_loc(folder_or_files, output_dir=None, check_days=16, exis
             output_dir = folder_or_files
         else:
             output_dir = os.getcwd()
+    os.makedirs(output_dir, exist_ok=True)
 
     if not files and df_existing is None:
         return False, {
@@ -1525,11 +1548,11 @@ def buoc_1_tong_hop_va_loc(folder_or_files, output_dir=None, check_days=16, exis
     backups = [b for b in [backup_tong, backup_kt, backup_new] if b]
 
     fixed_sync_info = None
+    pending_sync_saved = False
     if fixed_master_path and os.path.isfile(fixed_master_path):
-        ok_sync, sync_res = update_fixed_master_via_com(fixed_master_path, df_tong, mode="step1")
-        fixed_sync_info = sync_res if ok_sync else {"error": sync_res.get("error", "")}
-        if isinstance(sync_res, dict) and sync_res.get("backup_path"):
-            backups.append(sync_res["backup_path"])
+        fixed_sync_info, pending_sync_saved = _sync_fixed_master_with_pending_fallback(
+            fixed_master_path, df_tong, mode="step1", backups_list=backups
+        )
     changes_preview = fixed_sync_info.pop("changes_preview", []) if isinstance(fixed_sync_info, dict) else []
 
     noted_cnt = int((~mask_empty_rich).sum())
@@ -1563,6 +1586,7 @@ def buoc_1_tong_hop_va_loc(folder_or_files, output_dir=None, check_days=16, exis
         "output_dir": os.path.abspath(output_dir),
         "files_processed": [os.path.basename(f) for f in files],
         "fixed_sync": fixed_sync_info,
+        "pending_sync_saved": pending_sync_saved,
         "changes_preview": changes_preview,
         "preview_kt_rows": preview_kt_rows,
         "audit_log_path": audit_log_path,
@@ -1605,6 +1629,7 @@ def buoc_2_cap_nhat_va_bao_cao(file_tong_path, file_kt_updated_path, output_dir=
 
     if not output_dir:
         output_dir = os.path.dirname(file_tong_path) or "."
+    os.makedirs(output_dir, exist_ok=True)
 
     today_dt = datetime.now().date()
     today_str = today_dt.strftime("%d/%m/%Y")
@@ -1957,11 +1982,11 @@ def buoc_2_cap_nhat_va_bao_cao(file_tong_path, file_kt_updated_path, output_dir=
 
     # 7. Đồng bộ an toàn vào File Tổng cố định (nếu đã cấu hình)
     fixed_sync_info = None
+    pending_sync_saved = False
     if fixed_master_path and os.path.exists(fixed_master_path):
-        ok_sync, sync_res = update_fixed_master_via_com(fixed_master_path, df_tong, mode="step2")
-        fixed_sync_info = sync_res if ok_sync else {"error": sync_res.get("error", "")}
-        if isinstance(sync_res, dict) and sync_res.get("backup_path"):
-            backups_b2.append(sync_res["backup_path"])
+        fixed_sync_info, pending_sync_saved = _sync_fixed_master_with_pending_fallback(
+            fixed_master_path, df_tong, mode="step2", backups_list=backups_b2
+        )
     changes_preview = fixed_sync_info.pop("changes_preview", []) if isinstance(fixed_sync_info, dict) else []
 
     # 8. Xuất Poster PNG từ BẢNG THEO DÕI (đợt kiểm tra mới nhất / đã chọn, chỉ lọc các vụ mắc lỗi)
@@ -1981,6 +2006,7 @@ def buoc_2_cap_nhat_va_bao_cao(file_tong_path, file_kt_updated_path, output_dir=
         f"Poster_Kiem_Tra_Ho_So_{datetime.now().strftime('%Y%m%d_%H%M')}.png"
         if use_timestamp else "Poster_Kiem_Tra_Ho_So.png"
     )
+    poster_total_checked = sum(int(r.get("checked", 0) or 0) for r in poster_rows) if poster_rows else total_kt
     poster_path = os.path.join(output_dir, poster_filename)
     try:
         poster_path = generate_bang_theo_doi_poster(
@@ -1988,7 +2014,7 @@ def buoc_2_cap_nhat_va_bao_cao(file_tong_path, file_kt_updated_path, output_dir=
             poster_path,
             target_date_str=target_date_str,
             total_errors=total_loi,
-            total_checked=total_kt,
+            total_checked=poster_total_checked,
             error_group_counts=error_group_counts,
             title_text=poster_title or "DANH SÁCH KIỂM TRA NGẪU NHIÊN HỒ SƠ KIỂM SÁT ĐIỆN TỬ",
             template_id=template_id,
@@ -2071,6 +2097,7 @@ def buoc_2_cap_nhat_va_bao_cao(file_tong_path, file_kt_updated_path, output_dir=
         "poster_path": poster_path,
         "backlog_l2_path": os.path.abspath(backlog_l2_path) if backlog_l2_path else None,
         "fixed_sync": fixed_sync_info,
+        "pending_sync_saved": pending_sync_saved,
         "changes_preview": changes_preview,
         "error_groups": error_group_counts,
         "bang_theo_doi_rows": poster_rows,
@@ -2227,5 +2254,141 @@ def preview_hsksdt_file(file_path, target_date=None):
         "bang_theo_doi_rows": bang_theo_doi_rows,
         "phan_tich_rows": phan_tich_rows,
     }
+
+
+# ==================== PENDING SYNC QUEUE (ĐỒNG BỘ CHỜ FILE TỔNG) ====================
+
+
+def get_pending_sync_path():
+    """Return path to logs/pending_sync_hsksdt.json inside the writable logs directory."""
+    logs_dir = os.path.dirname(get_current_audit_log_path())
+    os.makedirs(logs_dir, exist_ok=True)
+    return os.path.join(logs_dir, "pending_sync_hsksdt.json")
+
+
+def _serialize_cell_for_json(val):
+    if val is None:
+        return ""
+    try:
+        if pd.isna(val):
+            return ""
+    except Exception:
+        pass
+    if isinstance(val, (datetime, date, pd.Timestamp)):
+        return val.strftime("%d/%m/%Y")
+    return val
+
+
+def save_pending_sync(fixed_master_path, df_tong, mode):
+    """Persist pending DataFrame updates to logs/pending_sync_hsksdt.json when File Tổng is locked/Read-Only."""
+    pending_path = get_pending_sync_path()
+    columns = [str(c) for c in df_tong.columns] if df_tong is not None else []
+    rows = []
+    if df_tong is not None and not df_tong.empty:
+        for rec in df_tong.to_dict(orient="records"):
+            rows.append({str(k): _serialize_cell_for_json(v) for k, v in rec.items()})
+    payload = {
+        "fixed_master_path": os.path.abspath(fixed_master_path) if fixed_master_path else "",
+        "mode": str(mode or "step2"),
+        "saved_at": datetime.now().isoformat(timespec="seconds"),
+        "columns": columns,
+        "rows": rows,
+    }
+    with open(pending_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, default=str)
+    return pending_path
+
+
+def _load_pending_sync_payload():
+    pending_path = get_pending_sync_path()
+    if not os.path.isfile(pending_path):
+        return None
+    try:
+        with open(pending_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict) or not data.get("rows"):
+            return None
+        return data
+    except Exception:
+        return None
+
+
+def has_pending_sync(fixed_master_path=None):
+    """Return True if a valid pending sync payload exists (optionally matching fixed_master_path)."""
+    data = _load_pending_sync_payload()
+    if not data:
+        return False
+    if fixed_master_path:
+        saved_target = data.get("fixed_master_path", "")
+        if not saved_target:
+            return False
+        if os.path.normcase(os.path.abspath(saved_target)) != os.path.normcase(os.path.abspath(fixed_master_path)):
+            return False
+    return True
+
+
+def clear_pending_sync():
+    """Remove logs/pending_sync_hsksdt.json if it exists."""
+    pending_path = get_pending_sync_path()
+    try:
+        if os.path.isfile(pending_path):
+            os.remove(pending_path)
+        return True
+    except Exception:
+        return False
+
+
+def flush_pending_sync(fixed_master_path=None):
+    """Replay saved pending sync payload into File Tổng via update_fixed_master_via_com."""
+    data = _load_pending_sync_payload()
+    if not data:
+        return False, {"error": "Không có dữ liệu chờ đồng bộ."}
+    target_path = fixed_master_path or data.get("fixed_master_path", "")
+    if not target_path or not os.path.exists(target_path):
+        return False, {"error": "File Tổng cố định không tồn tại."}
+
+    columns = data.get("columns") or None
+    rows = data.get("rows", [])
+    df_updates = pd.DataFrame(rows, columns=columns) if columns else pd.DataFrame(rows)
+    mode = data.get("mode", "step2")
+
+    ok_sync, sync_res = update_fixed_master_via_com(target_path, df_updates, mode=mode)
+    if ok_sync:
+        clear_pending_sync()
+        log_audit_event(
+            "PENDING_SYNC",
+            "SUCCESS",
+            f"Đã đồng bộ hàng chờ ({mode}) vào File Tổng: {os.path.basename(target_path)}",
+            {"fixed_master_path": os.path.abspath(target_path), "mode": mode, "sync_res": sync_res},
+        )
+        return True, sync_res
+    return False, sync_res
+
+
+def _sync_fixed_master_with_pending_fallback(fixed_master_path, df_tong, mode, backups_list=None):
+    """Sync df_tong into fixed_master_path; save pending sync payload if locked or Read-Only."""
+    ok_sync, sync_res = update_fixed_master_via_com(fixed_master_path, df_tong, mode=mode)
+    if isinstance(sync_res, dict) and sync_res.get("backup_path") and backups_list is not None:
+        backups_list.append(sync_res["backup_path"])
+    if ok_sync:
+        return sync_res, False
+
+    err_msg = sync_res.get("error", "") if isinstance(sync_res, dict) else str(sync_res)
+    err_low = err_msg.lower()
+    is_locked_or_ro = (
+        (isinstance(sync_res, dict) and bool(sync_res.get("locked_or_readonly")))
+        or any(kw in err_low for kw in ("read-only", "đang được mở", "locked", "permission"))
+    )
+    fixed_sync_info = {"error": err_msg}
+    if is_locked_or_ro:
+        try:
+            pending_path = save_pending_sync(fixed_master_path, df_tong, mode=mode)
+            fixed_sync_info["pending_sync_saved"] = True
+            fixed_sync_info["pending_sync_path"] = pending_path
+            return fixed_sync_info, True
+        except Exception:
+            pass
+    return fixed_sync_info, False
+
 
 

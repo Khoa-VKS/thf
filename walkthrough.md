@@ -270,3 +270,190 @@ pyinstaller --noconfirm "d:\KHOA LẬP TRÌNH\Bo_Phan_Mem_Chuan_Hoa_QLAHS_Offlin
 - **Exit Code**: `0` (Duration: `49s`)
 - **Output Path**: `d:\KHOA LẬP TRÌNH\Bo_Phan_Mem_Chuan_Hoa_QLAHS_Offline\dist\Phan_Mem_Chuan_Hoa_QLAHS_v1.2.exe`
 - **File Size**: `48,954,005` bytes (**46.69 MB**)
+
+---
+
+## 10. Tối ưu Luồng Đồng bộ Excel COM, Hàng đợi Pending Sync & Gọn nhẹ UI HSKSĐT
+
+### 10.1. Đóng góp Đa Tác nhân (3-Agent Orchestration)
+
+| Agent | Vai trò | Đóng góp chính |
+| :--- | :--- | :--- |
+| **Agent 1** | Core & Excel COM Specialist | Cập nhật `qlahs_app/hsksdt/core.py` (`load_existing_master_df` đọc qua bản sao tạm `tempfile` để không giữ khóa file gốc; `buoc_1_tong_hop_va_loc` & `buoc_2_cap_nhat_va_bao_cao` tự động tạo `output_dir` bằng `os.makedirs(output_dir, exist_ok=True)`; bổ sung hàng đợi `get_pending_sync_path`, `save_pending_sync`, `has_pending_sync`, `clear_pending_sync`, `flush_pending_sync` và `_sync_fixed_master_with_pending_fallback` đặt `pending_sync_saved: True` khi File Tổng bị khóa/Read-Only). Cập nhật `qlahs_app/hsksdt/excel_enhancer.py` thêm `_find_open_workbook(abs_path)` dùng `GetActiveObject("Excel.Application")` để cập nhật trực tiếp workbook đang mở không Read-Only (`synced_via_open_excel: True`, không gọi `Close`/`Quit`), hoặc fallback về `DispatchEx`. |
+| **Agent 2** | Desktop UI Specialist | Tinh gọn `qlahs_app/hsksdt/dialog.py`: loại bỏ Tab 4 (`tab_log`, `tree_audit`, `_refresh_audit_table`), giữ lại `txt_log`, đồng thời bổ sung `btn_flush_pending`, `_flush_pending_sync` và `_refresh_pending_sync_button` để đồng bộ lại hàng đợi khi người dùng đóng/mở khóa File Tổng. |
+| **Agent 3** | QA & Test Engineer | Bổ sung 4 unit test mới vào `tests/test_hsksdt_unified.py`: `test_load_existing_master_df_uses_temp_copy_without_locking`, `test_buoc_1_creates_nonexistent_output_dir`, `test_pending_sync_queue_on_locked_master_and_flush`, và `test_open_excel_com_attachment_updates_without_closing`; kiểm tra biên dịch `py_compile` và chạy toàn bộ bộ kiểm thử `tests/test_hsksdt_unified.py`. |
+
+### 10.2. Kết quả Kiểm thử
+
+1. **Kiểm tra cú pháp (`py_compile`)**:
+   ```powershell
+   python -m py_compile qlahs_app\hsksdt\core.py qlahs_app\hsksdt\excel_enhancer.py qlahs_app\hsksdt\dialog.py tests\test_hsksdt_unified.py
+   ```
+   - **Kết quả**: Exit code `0` (cả 4 tệp biên dịch sạch, không lỗi cú pháp).
+
+2. **Bộ kiểm thử `tests/test_hsksdt_unified.py` (trong Sandbox)**:
+   ```powershell
+   python -m unittest tests/test_hsksdt_unified.py -v
+   ```
+   - **Kết quả**: `Ran 13 tests in 77.547s` — `11/13` đạt (bao gồm toàn bộ 4 unit test mới), `2/13` thất bại do giới hạn Sandbox không cho phép khởi tạo Excel COM (`Access is denied`: `test_buoc_2_cap_nhat_va_bao_cao_end_to_end` và `test_com_update_changes_preview_and_lock_safety`).
+
+3. **Bộ kiểm thử `tests/test_hsksdt_unified.py` (ngoài Sandbox — Excel COM thực tế)**:
+   ```powershell
+   python -m unittest tests/test_hsksdt_unified.py -v
+   ```
+   - **Kết quả**: `Ran 13 tests in 32.142s` — **OK** (`13/13` đạt, `0` lỗi, exit code `0`).
+
+---
+
+## 11. Khắc phục Lệch Ngày qua Excel COM & Đồng bộ Tổng Đã Kiểm Tra trên Poster HSKSĐT
+
+### 11.1. Nguyên nhân gốc rễ (Root Causes)
+1. **Lệch ngày -1 ngày khi ghi qua Excel COM (`qlahs_app/hsksdt/excel_enhancer.py`)**: `_to_excel_value(..., is_date_col=True)` trước đây trả về đối tượng `datetime` naive của Python; khi truyền qua `pywin32` COM sang Excel, giá trị bị chuyển đổi múi giờ/UTC dẫn đến lùi 1 ngày (ví dụ `16/12/2026` bị ghi thành `15/12/2026`).
+2. **Sai lệch dòng `TỔNG CỘNG` trên Poster (`qlahs_app/hsksdt/core.py`, `qlahs_app/hsksdt/poster_generator.py`)**: Dòng `TỔNG CỘNG` của bảng Poster dùng `total_checked` (tổng số vụ đã kiểm tra trên toàn bộ các đơn vị, bao gồm cả đơn vị không có lỗi) thay vì tổng cột `checked` của các đơn vị thực tế hiển thị trong `unit_rows`, khiến người xem cộng từng dòng thấy không khớp với `TỔNG CỘNG`.
+
+### 11.2. Đóng góp Đa Tác nhân (3-Agent Orchestration)
+
+| Agent | Vai trò | Đóng góp chính |
+| :--- | :--- | :--- |
+| **Agent 1** | Excel COM Date Fix Specialist | Sửa `qlahs_app/hsksdt/excel_enhancer.py`: `_to_excel_value(..., is_date_col=True)` trả về chuỗi ISO `"YYYY-MM-DD"` thay vì `datetime` naive, và `update_fixed_master_via_com` thiết lập `NumberFormat = "dd/mm/yyyy"` cho các ô ngày. |
+| **Agent 2** | Poster & Core Aggregation Specialist | Sửa `qlahs_app/hsksdt/core.py` & `qlahs_app/hsksdt/poster_generator.py`: Dòng `TỔNG CỘNG` trên Poster và `total_checked` trong `unit_rows` luôn bằng tổng `checked` của các đơn vị được hiển thị trong `unit_rows` (kể cả khi `total_kt` trên toàn bộ đơn vị không lỗi lớn hơn). |
+| **Agent 3** | QA & Test Engineer | Bổ sung 2 unit test vào `tests/test_hsksdt_unified.py`: `test_com_date_not_shifted_by_timezone` (kiểm chứng `_to_excel_value("16/12/2026", is_date_col=True) == "2026-12-16"` và ghi/đọc lại qua Excel COM thực tế + `openpyxl` ra đúng `2026-12-16`, không bị lệch thành `2026-12-15`) và `test_poster_total_checked_matches_unit_rows_sum` (mock `_find_headless_browser` & `subprocess.run` để kiểm chứng HTML Poster sinh dòng `TỔNG CỘNG` với `checked = 15` bằng tổng `10 + 5` của `unit_rows`, dù truyền `total_checked=50`). |
+
+### 11.3. Kết quả Kiểm thử
+
+1. **Kiểm tra cú pháp (`py_compile`)**:
+   ```powershell
+   python -m py_compile d:\THF\qlahs_app\hsksdt\excel_enhancer.py d:\THF\qlahs_app\hsksdt\core.py d:\THF\qlahs_app\hsksdt\poster_generator.py d:\THF\tests\test_hsksdt_unified.py
+   ```
+   - **Kết quả**: Exit code `0` (cả 4 tệp biên dịch sạch, không lỗi cú pháp).
+
+2. **Bộ kiểm thử `tests/test_hsksdt_unified.py` (trong Sandbox)**:
+   ```powershell
+   python -m unittest tests/test_hsksdt_unified.py -v
+   ```
+   - **Kết quả**: `Ran 15 tests in 79.322s` — `12/15` đạt (bao gồm `test_poster_total_checked_matches_unit_rows_sum`), `3/15` thất bại do giới hạn Sandbox chặn Excel COM (`Access is denied` / thiếu sheet COM: `test_buoc_2_cap_nhat_va_bao_cao_end_to_end`, `test_com_date_not_shifted_by_timezone`, `test_com_update_changes_preview_and_lock_safety`).
+
+3. **Bộ kiểm thử `tests/test_hsksdt_unified.py` (ngoài Sandbox — Excel COM thực tế)**:
+   ```powershell
+   python -m unittest tests/test_hsksdt_unified.py -v
+   ```
+   - **Kết quả**: `Ran 15 tests in 45.106s` — **OK** (`15/15` đạt, `0` lỗi, exit code `0`).
+
+---
+
+## 12. Thiết kế lại Giao diện Đỏ - Vàng cho `qlahs_app/overdue_ui.py` & Kiểm tra Chất lượng (Phase 3)
+
+### 12.1. Tóm tắt Thay đổi Giao diện (`qlahs_app/overdue_ui.py`)
+- **Bảng màu Đỏ - Vàng đồng bộ VKS (`LoadingDialog` & `OverdueSummaryDialog`)**:
+  - Header Đỏ thẫm (`#8B0000`) kết hợp thanh nhấn Vàng (`#F59E0B`, 3px) và huy hiệu VKS Đỏ - Vàng trên `LoadingDialog`.
+  - Nền cửa sổ kem ấm (`#FFFBEB`), các thẻ nội dung (`card_bg = "#FFFDF7"`) viền Vàng nhạt (`#FDE68A`), ô nhập liệu viền nhấn `#D97706`, nút phụ nền `#FEF3C7` chữ `#78350F`, và nút chính sử dụng tông Đỏ (`#8B0000` / `#991B1B`).
+  - Giữ nguyên toàn bộ luồng nghiệp vụ và các hàm xử lý của `OverdueSummaryDialog` (Tổng hợp danh sách quá hạn & Đối chiếu giải trình).
+
+### 12.2. Kết quả Kiểm thử & Kiểm tra Chất lượng
+1. **Unit Tests (`tests/test_overdue_aggregator.py`)**:
+   ```powershell
+   python -m unittest tests/test_overdue_aggregator.py -v
+   ```
+   - **Kết quả**: `Ran 20 tests in 3.796s` — **OK (skipped=1)** (`19` đạt, `0` lỗi, `1` bỏ qua: `test_full_pipeline_on_sample_zip` do `'Không có file zip mẫu DATA_14122026_8H45.zip'`; exit code `0`).
+   - Bao gồm `test_overdue_summary_dialog_smoke_and_corrupted_prefs_fallback` đạt.
+
+2. **Kiểm tra biên dịch cú pháp (`py_compile`)**:
+   ```powershell
+   python -m py_compile qlahs_app/overdue_ui.py qlahs_app/ui.py run_tong_hop_qua_han.py Phan_Mem_Chuan_Hoa_QLAHS_Desktop.py
+   ```
+   - **Kết quả**: Exit code `0` (cả 4 tệp biên dịch sạch, không lỗi cú pháp).
+
+3. **Kiểm tra Import Entrypoint Desktop**:
+   ```powershell
+   python -c "import Phan_Mem_Chuan_Hoa_QLAHS_Desktop; print('DESKTOP_IMPORT_OK')"
+   ```
+   - **Kết quả**: `DESKTOP_IMPORT_OK` (exit code `0`).
+
+4. **Tkinter Smoke Test trên `OverdueSummaryDialog`**:
+   ```powershell
+   python -c "import tkinter as tk; from qlahs_app.overdue_ui import OverdueSummaryDialog; root = tk.Tk(); root.withdraw(); dlg = OverdueSummaryDialog(root); dlg.update_idletasks(); print('TITLE:', dlg.title()); print('GEOMETRY:', dlg.geometry()); dlg.destroy(); root.destroy(); print('TK_SMOKE_OK')"
+   ```
+   - **Kết quả**: `TITLE: ⏱️ Tổng Hợp Danh Sách Quá Hạn & Đối Chiếu Giải Trình (DATA TỔNG)`, `GEOMETRY: 1x1+0+0`, `TK_SMOKE_OK` (exit code `0`).
+
+---
+
+## 13. Hợp nhất Luồng A (Stream A) & Đồng bộ Giao diện Đỏ - Vàng cho `qlahs_app/ui.py` (Phase 3)
+
+### 13.1. Tóm tắt Hợp nhất & Đồng bộ Giao diện
+- **Hợp nhất công cụ nghiệp vụ & đồng bộ bảng màu Đỏ - Vàng VKS trên `qlahs_app/ui.py`**:
+  - Đồng bộ giao diện Đỏ - Vàng (`QLAHSApp`, `AnalysisAndSummaryDialog`, `_open_load_hub`, `_open_export_hub`, `SettingsDialog`) với phong cách Đỏ thẫm - Vàng kim của VKSND TP.HCM.
+  - Luồng B (`qlahs_app/overdue_ui.py`, `qlahs_app/hsksdt/*`) không bị tác động bởi các chỉnh sửa của Luồng A (theo `git status -s`).
+
+### 13.2. Kết quả Kiểm thử & Kiểm tra Chất lượng (Thực tế Quan sát)
+1. **Kiểm tra trạng thái Git (`git status -s`)**:
+   - Xác nhận `qlahs_app/ui.py` được chỉnh sửa (` M qlahs_app/ui.py`), các tệp của Luồng B (`AM qlahs_app/overdue_ui.py`, ` M qlahs_app/hsksdt/core.py`, ` M qlahs_app/hsksdt/dialog.py`, ` M qlahs_app/hsksdt/excel_enhancer.py`, ` M qlahs_app/hsksdt/poster_generator.py`) giữ nguyên trạng thái trước đó, không bị chỉnh sửa thêm bởi Luồng A.
+
+2. **Bộ kiểm thử `tests/test_qlahs_suite.py`**:
+   ```powershell
+   python -m unittest tests/test_qlahs_suite.py
+   ```
+   - **Kết quả**: `Ran 54 tests in 283.964s` — `FAILED (failures=2)` (`52` đạt, `2` thất bại, exit code `1`):
+     - `test_all_pivot_tables_sorted_descending_by_total` (`tests/test_qlahs_suite.py:1468`): `AssertionError: '50.0%' != '3'`.
+     - `test_filter_records_by_preset_canh_bao_and_can_bo_sung_ngay` (`tests/test_qlahs_suite.py:964`): `AssertionError: Lists differ: ['TB_04', 'TB_05', 'TB_06'] != ['TB_04', 'TB_05']`.
+
+3. **Bộ kiểm thử `tests/test_overdue_aggregator.py`**:
+   ```powershell
+   python -m unittest tests/test_overdue_aggregator.py
+   ```
+   - **Kết quả**: `Ran 20 tests in 3.590s` — **OK (skipped=1)** (`19` đạt, `0` thất bại, `1` bỏ qua; exit code `0`).
+
+4. **Bộ kiểm thử `tests/test_hsksdt_unified.py` (trong Sandbox)**:
+   ```powershell
+   python -m unittest tests/test_hsksdt_unified.py
+   ```
+   - **Kết quả**: `Ran 15 tests in 77.949s` — `FAILED (failures=3)` (`12` đạt, `3` thất bại do giới hạn Sandbox chặn Excel COM `Access is denied` / thiếu sheet `'PV LẤY TT PT'`: `test_buoc_2_cap_nhat_va_bao_cao_end_to_end`, `test_com_date_not_shifted_by_timezone`, `test_com_update_changes_preview_and_lock_safety`; exit code `1`).
+
+5. **Kiểm tra biên dịch cú pháp (`py_compile`)**:
+   ```powershell
+   python -m py_compile qlahs_app/ui.py qlahs_app/overdue_ui.py Phan_Mem_Chuan_Hoa_QLAHS_Desktop.py run_tong_hop_qua_han.py
+   ```
+   - **Kết quả**: Exit code `0` (cả 4 tệp biên dịch sạch, không lỗi cú pháp).
+
+6. **Tkinter Smoke Test toàn diện**:
+   - Khởi tạo và hủy sạch sẽ lần lượt `QLAHSApp`, `AnalysisAndSummaryDialog(app, app=app)`, `_open_load_hub()`, `_open_export_hub()`, `SettingsDialog(app, config={}, on_save_cb=None)` và `OverdueSummaryDialog(app)`.
+   - **Kết quả**: `TK_SMOKE_ALL_OK` (exit code `0`).
+
+---
+
+## 14. Tách Module Âm thanh (`qlahs_app/sound_fx.py`), Nút Loa Kiểm thử & Âm báo Hoàn tất (Phase 3)
+
+### 14.1. Tóm tắt Thay đổi
+- **Module âm thanh dùng chung (`qlahs_app/sound_fx.py`)**:
+  - Cung cấp `play_startup_sound(force: bool = False)` (và alias `play_completion_sound = play_startup_sound`) phát âm báo 5 nốt theo phong cách Windows XP bất đồng bộ trên daemon thread qua `winsound.PlaySound`.
+  - Hỗ trợ tệp `startup.wav` tùy chỉnh (nếu tồn tại qua `get_resource_path("startup.wav")`), hoặc tự tổng hợp PCM mono 16-bit 22050 Hz và lưu cache vào tệp tạm `qlahs_xp_startup.wav` bằng thao tác ghi nguyên tử (`os.replace`).
+  - Bảo vệ luồng với `_play_lock` và `_wav_cache_lock`, cơ chế chống dội (`_DEBOUNCE_SECONDS = 0.5`, bỏ qua khi `force=True`), tự động tắt tiếng khi `QLAHS_SILENT=1`, và nuốt ngoại lệ trong worker để không ảnh hưởng luồng giao diện.
+- **Nút Loa cạnh nút Cài Đặt (`qlahs_app/ui.py`)**:
+  - Bổ sung `self.btn_sound_test` (nút `🔊`) đặt cạnh nút `⚙️  Cài Đặt Quy Tắc` trong `sys_row`, gọi `play_startup_sound(force=True)` khi nhấn; đồng thời giữ `_play_xp_startup_sound = play_startup_sound`.
+- **Âm báo hoàn tất tác vụ**:
+  - **`qlahs_app/overdue_ui.py` (`OverdueSummaryDialog`)**: gọi `play_startup_sound()` khi hoàn tất tổng hợp (`_on_done`), xuất Excel/Poster toàn bộ (`_on_exported`) và xuất riêng từng đơn vị/KSV (`_on_unit_exported`).
+  - **`qlahs_app/hsksdt/dialog.py`**: gọi `play_startup_sound()` khi hoàn tất thành công Bước 1 (`_on_step1_done`), Bước 2 (`_on_step2_done`) và xuất lại Poster (`_on_reexport_done`).
+
+### 14.2. Kết quả Kiểm thử & Kiểm tra Chất lượng (Thực tế Quan sát)
+1. **Unit Tests (`tests/test_sound_fx.py`)**:
+   ```powershell
+   python -m unittest tests/test_sound_fx.py -v
+   ```
+   - **Kết quả**: `Ran 7 tests in 0.341s` — **OK** (`7` đạt, `0` thất bại, exit code `0`).
+
+2. **Unit Tests (`tests/test_overdue_aggregator.py` với `QLAHS_SILENT=1`)**:
+   ```powershell
+   $env:QLAHS_SILENT="1"; python -m unittest tests/test_overdue_aggregator.py
+   ```
+   - **Kết quả**: `Ran 20 tests in 7.277s` — **OK (skipped=1)** (`19` đạt, `0` thất bại, `1` bỏ qua; exit code `0`).
+
+3. **Kiểm tra biên dịch cú pháp (`py_compile`)**:
+   ```powershell
+   python -m py_compile qlahs_app/sound_fx.py qlahs_app/ui.py qlahs_app/overdue_ui.py qlahs_app/hsksdt/dialog.py
+   ```
+   - **Kết quả**: Exit code `0` (cả 4 tệp biên dịch sạch, không lỗi cú pháp).
+
+4. **Tkinter Smoke Test cho nút Loa `btn_sound_test`**:
+   - Khởi tạo `QLAHSApp`, kiểm tra `hasattr(app, "btn_sound_test")`, mock `winsound.PlaySound`, gọi `app.btn_sound_test.invoke()`, và hủy `app.destroy()`.
+   - **Kết quả**: `HAS_BTN_SOUND_TEST: True`, `PLAYSOUND_CALLED: True CALL_COUNT: 1`, `TK_SOUND_SMOKE_OK` (exit code `0`).
+
+

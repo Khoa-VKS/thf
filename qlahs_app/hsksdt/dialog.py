@@ -8,19 +8,15 @@ Step 2 result update, PivotTable refresh, and Poster PNG generation.
 import os
 import threading
 import tkinter as tk
-from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from qlahs_app.hsksdt.audit_logger import (
-    get_current_audit_log_path,
-    log_audit_event,
-    read_recent_audit_events,
-)
+from qlahs_app.hsksdt.audit_logger import log_audit_event
 from qlahs_app.hsksdt.config_store import load_config, save_config
 from qlahs_app.hsksdt.core import buoc_1_tong_hop_va_loc, buoc_2_cap_nhat_va_bao_cao, preview_hsksdt_file
 from qlahs_app.hsksdt.poster_generator import POSTER_TEMPLATES, generate_bang_theo_doi_poster
+from qlahs_app.sound_fx import play_startup_sound
 
 
 class HsksdtDialog(tk.Toplevel):
@@ -62,42 +58,59 @@ class HsksdtDialog(tk.Toplevel):
 
         self._build_ui()
         self._refresh_fixed_master_ui()
-        self._refresh_audit_table()
+        self._refresh_pending_sync_button()
         fm_init = self.fixed_master_var.get().strip()
         if fm_init and os.path.isfile(fm_init):
             self.after(150, lambda p=fm_init: self._trigger_auto_preview(p))
 
     def _build_ui(self):
-        # Header banner
-        hdr = tk.Frame(self, bg="#1E3A8A", pady=12, padx=16)
+        # Header banner (Red-Gold VKSND theme)
+        hdr = tk.Frame(self, bg="#7F1D1D", pady=10, padx=16)
         hdr.pack(fill=tk.X)
         tk.Label(
             hdr,
-            text="📁 HỒ SƠ KIỂM SÁT ĐIỆN TỬ (HSKSDT)",
+            text="⚖️ HỒ SƠ KIỂM SÁT ĐIỆN TỬ (HSKSDT)",
             font=("Segoe UI", 13, "bold"),
-            bg="#1E3A8A",
-            fg="#FFFFFF",
+            bg="#7F1D1D",
+            fg="#FEF3C7",
         ).pack(anchor="w")
         tk.Label(
             hdr,
-            text="Bước 1: Tổng hợp đơn vị & Tách án cần kiểm tra  →  Bước 2: Cập nhật kết quả, Làm mới Pivot & Xuất Poster PNG",
+            text="Bước 1: Tổng hợp đơn vị & Lọc án KT  →  Bước 2: Cập nhật File Tổng & Xuất Poster",
             font=("Segoe UI", 9),
-            bg="#1E3A8A",
-            fg="#DBEAFE",
+            bg="#7F1D1D",
+            fg="#FDE68A",
         ).pack(anchor="w")
+        tk.Frame(self, bg="#F59E0B", height=2).pack(fill=tk.X)
 
-        body = tk.Frame(self, bg="#F8FAFC", padx=14, pady=10)
-        body.pack(fill=tk.BOTH, expand=True)
+        # Main 2-column layout: Left Sidebar (Controls) + Right Workspace (KPI, Tabs, Log)
+        main_wrap = tk.Frame(self, bg="#FFFDF9", padx=12, pady=10)
+        main_wrap.pack(fill=tk.BOTH, expand=True)
 
-        # --- Fixed Master Card ---
+        sidebar = tk.Frame(
+            main_wrap,
+            bg="#FFFBEB",
+            width=355,
+            padx=10,
+            pady=10,
+            highlightbackground="#FDE68A",
+            highlightthickness=1,
+        )
+        sidebar.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 10))
+        sidebar.pack_propagate(False)
+
+        workspace = tk.Frame(main_wrap, bg="#FFFDF9")
+        workspace.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        # --- Left Sidebar: Fixed Master Card ---
         fm_frame = tk.LabelFrame(
-            body,
-            text=" 📌 File Tổng Cố Định (Tự động nạp lịch sử & đồng bộ 2 bước) ",
+            sidebar,
+            text=" 📌 File Tổng Mặc Định ",
             font=("Segoe UI", 9, "bold"),
             bg="#FFFFFF",
-            fg="#0F172A",
-            padx=10,
-            pady=8,
+            fg="#991B1B",
+            padx=8,
+            pady=6,
             relief=tk.GROOVE,
         )
         fm_frame.pack(fill=tk.X, pady=(0, 8))
@@ -107,297 +120,370 @@ class HsksdtDialog(tk.Toplevel):
         self.lbl_fm_badge = tk.Label(
             fm_top,
             text="",
-            font=("Segoe UI", 9, "bold"),
-            padx=8,
+            font=("Segoe UI", 8, "bold"),
+            padx=6,
             pady=3,
             anchor="w",
+            wraplength=220,
+            justify="left",
         )
         self.lbl_fm_badge.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
         tk.Button(
             fm_top,
-            text="📌 Chọn File Tổng Cố Định",
+            text="Đổi",
             command=self._pick_fixed_master,
-            font=("Segoe UI", 9, "bold"),
-            bg="#1D4ED8",
+            font=("Segoe UI", 8, "bold"),
+            bg="#B91C1C",
             fg="#FFFFFF",
+            activebackground="#991B1B",
+            activeforeground="#FFFFFF",
             relief=tk.FLAT,
-            padx=10,
-            pady=4,
+            padx=8,
+            pady=3,
             cursor="hand2",
-        ).pack(side=tk.LEFT, padx=(8, 4))
+        ).pack(side=tk.LEFT, padx=(4, 2))
 
         self.btn_clear_fm = tk.Button(
             fm_top,
-            text="✖ Bỏ chọn",
+            text="✖",
             command=self._clear_fixed_master,
-            font=("Segoe UI", 9),
-            bg="#E2E8F0",
-            fg="#334155",
+            font=("Segoe UI", 8, "bold"),
+            bg="#FEE2E2",
+            fg="#991B1B",
             relief=tk.FLAT,
-            padx=8,
-            pady=4,
+            padx=6,
+            pady=3,
             cursor="hand2",
         )
         self.btn_clear_fm.pack(side=tk.LEFT)
 
-        # --- Step 1 Card ---
+        # --- Left Sidebar: Step 1 Card ---
         b1_frame = tk.LabelFrame(
-            body,
-            text=" BƯỚC 1: Tổng hợp đơn vị & Tách án cần kiểm tra ",
+            sidebar,
+            text=" BƯỚC 1: Tổng hợp & Lọc án KT ",
             font=("Segoe UI", 9, "bold"),
             bg="#FFFFFF",
-            fg="#1E3A8A",
-            padx=10,
+            fg="#991B1B",
+            padx=8,
             pady=8,
             relief=tk.GROOVE,
         )
         b1_frame.pack(fill=tk.X, pady=(0, 8))
 
+        tk.Label(b1_frame, text="Nguồn đơn vị (Thư mục):", font=("Segoe UI", 8, "bold"), bg="#FFFFFF", fg="#451A03", anchor="w").pack(fill=tk.X)
         r1 = tk.Frame(b1_frame, bg="#FFFFFF")
-        r1.pack(fill=tk.X, pady=3)
-        tk.Label(r1, text="Nguồn đơn vị:", font=("Segoe UI", 9, "bold"), bg="#FFFFFF", width=18, anchor="w").pack(side=tk.LEFT)
-        tk.Entry(r1, textvariable=self.b1_input_var, font=("Segoe UI", 9), bg="#F8FAFC").pack(side=tk.LEFT, fill=tk.X, expand=True, padx=6)
+        r1.pack(fill=tk.X, pady=(2, 5))
+        tk.Entry(r1, textvariable=self.b1_input_var, font=("Segoe UI", 9), bg="#FFFDF9").pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
         tk.Button(
             r1,
-            text="📁 Chọn Thư mục",
+            text="📁",
             command=self._pick_b1_folder,
             font=("Segoe UI", 9),
-            bg="#E2E8F0",
+            bg="#FEF3C7",
+            fg="#92400E",
             relief=tk.FLAT,
             padx=8,
-            cursor="hand2",
-        ).pack(side=tk.LEFT, padx=2)
-        tk.Button(
-            r1,
-            text="📄 Chọn nhiều File (.xlsx)",
-            command=self._pick_b1_files,
-            font=("Segoe UI", 9),
-            bg="#E2E8F0",
-            relief=tk.FLAT,
-            padx=8,
+            pady=2,
             cursor="hand2",
         ).pack(side=tk.LEFT)
 
         self.r1_manual_master = tk.Frame(b1_frame, bg="#FFFFFF")
         tk.Label(
             self.r1_manual_master,
-            text="File Tổng cũ (tùy chọn):",
-            font=("Segoe UI", 9),
+            text="File Tổng cũ:",
+            font=("Segoe UI", 8),
             bg="#FFFFFF",
-            width=18,
+            width=11,
             anchor="w",
         ).pack(side=tk.LEFT)
-        tk.Entry(self.r1_manual_master, textvariable=self.b1_manual_master_var, font=("Segoe UI", 9), bg="#F8FAFC").pack(
-            side=tk.LEFT, fill=tk.X, expand=True, padx=6
+        tk.Entry(self.r1_manual_master, textvariable=self.b1_manual_master_var, font=("Segoe UI", 8), bg="#FFFDF9").pack(
+            side=tk.LEFT, fill=tk.X, expand=True, padx=4
         )
         tk.Button(
             self.r1_manual_master,
-            text="📄 Chọn File",
+            text="📄",
             command=self._pick_b1_manual_master,
-            font=("Segoe UI", 9),
-            bg="#E2E8F0",
+            font=("Segoe UI", 8),
+            bg="#FEF3C7",
+            fg="#92400E",
             relief=tk.FLAT,
-            padx=8,
+            padx=6,
             cursor="hand2",
         ).pack(side=tk.LEFT)
 
         r1_opts = tk.Frame(b1_frame, bg="#FFFFFF")
-        r1_opts.pack(fill=tk.X, pady=(4, 0))
-        tk.Label(r1_opts, text="Số ngày KTVA (lọc ≥):", font=("Segoe UI", 9), bg="#FFFFFF", width=18, anchor="w").pack(side=tk.LEFT)
+        r1_opts.pack(fill=tk.X, pady=(0, 6))
+        tk.Label(r1_opts, text="Số ngày KTVA (≥):", font=("Segoe UI", 8), bg="#FFFFFF", fg="#451A03").pack(side=tk.LEFT)
         tk.Spinbox(
             r1_opts,
             from_=0,
             to=3650,
             textvariable=self.b1_days_var,
-            width=7,
+            width=6,
             font=("Segoe UI", 9),
             justify="center",
         ).pack(side=tk.LEFT, padx=6)
-        tk.Label(r1_opts, text="ngày", font=("Segoe UI", 9), bg="#FFFFFF", fg="#475569").pack(side=tk.LEFT)
+        tk.Label(r1_opts, text="ngày", font=("Segoe UI", 8), bg="#FFFFFF", fg="#78350F").pack(side=tk.LEFT)
 
         self.btn_b1_run = tk.Button(
-            r1_opts,
-            text="🚀 Chạy Bước 1 (Tổng hợp & Lọc án KT)",
+            b1_frame,
+            text="▶ BƯỚC 1: TỔNG HỢP & LỌC ÁN",
             command=self._run_step1,
             font=("Segoe UI", 9, "bold"),
-            bg="#1E3A8A",
+            bg="#B91C1C",
             fg="#FFFFFF",
+            activebackground="#991B1B",
+            activeforeground="#FFFFFF",
             relief=tk.FLAT,
-            padx=12,
-            pady=5,
+            pady=7,
             cursor="hand2",
         )
-        self.btn_b1_run.pack(side=tk.RIGHT)
+        self.btn_b1_run.pack(fill=tk.X)
 
-        # --- Step 2 Card ---
+        # --- Left Sidebar: Step 2 Card ---
         b2_frame = tk.LabelFrame(
-            body,
-            text=" BƯỚC 2: Cập nhật kết quả kiểm tra, Làm mới Pivot & Xuất Poster PNG ",
+            sidebar,
+            text=" BƯỚC 2: Cập nhật & Xuất Poster ",
             font=("Segoe UI", 9, "bold"),
             bg="#FFFFFF",
-            fg="#047857",
-            padx=10,
+            fg="#B45309",
+            padx=8,
             pady=8,
             relief=tk.GROOVE,
         )
         b2_frame.pack(fill=tk.X, pady=(0, 8))
 
+        tk.Label(b2_frame, text="File DS Kiểm tra:", font=("Segoe UI", 8, "bold"), bg="#FFFFFF", fg="#451A03", anchor="w").pack(fill=tk.X)
         r2_kt = tk.Frame(b2_frame, bg="#FFFFFF")
-        r2_kt.pack(fill=tk.X, pady=3)
-        tk.Label(r2_kt, text="File DS Kiểm tra:", font=("Segoe UI", 9, "bold"), bg="#FFFFFF", width=18, anchor="w").pack(side=tk.LEFT)
-        tk.Entry(r2_kt, textvariable=self.b2_kt_var, font=("Segoe UI", 9), bg="#F8FAFC").pack(side=tk.LEFT, fill=tk.X, expand=True, padx=6)
+        r2_kt.pack(fill=tk.X, pady=(2, 5))
+        tk.Entry(r2_kt, textvariable=self.b2_kt_var, font=("Segoe UI", 9), bg="#FFFDF9").pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
         tk.Button(
             r2_kt,
-            text="📄 Chọn DS Kiểm tra",
+            text="📄",
             command=self._pick_b2_kt,
             font=("Segoe UI", 9),
-            bg="#E2E8F0",
+            bg="#FEF3C7",
+            fg="#92400E",
             relief=tk.FLAT,
             padx=8,
+            pady=2,
             cursor="hand2",
         ).pack(side=tk.LEFT)
 
         self.r2_manual_master = tk.Frame(b2_frame, bg="#FFFFFF")
         tk.Label(
             self.r2_manual_master,
-            text="File Tổng (Bước 1):",
-            font=("Segoe UI", 9, "bold"),
+            text="File Tổng:",
+            font=("Segoe UI", 8),
             bg="#FFFFFF",
-            width=18,
+            width=11,
             anchor="w",
         ).pack(side=tk.LEFT)
-        tk.Entry(self.r2_manual_master, textvariable=self.b2_manual_master_var, font=("Segoe UI", 9), bg="#F8FAFC").pack(
-            side=tk.LEFT, fill=tk.X, expand=True, padx=6
+        tk.Entry(self.r2_manual_master, textvariable=self.b2_manual_master_var, font=("Segoe UI", 8), bg="#FFFDF9").pack(
+            side=tk.LEFT, fill=tk.X, expand=True, padx=4
         )
         tk.Button(
             self.r2_manual_master,
-            text="📄 Chọn File Tổng",
+            text="📄",
             command=self._pick_b2_manual_master,
-            font=("Segoe UI", 9),
-            bg="#E2E8F0",
+            font=("Segoe UI", 8),
+            bg="#FEF3C7",
+            fg="#92400E",
             relief=tk.FLAT,
-            padx=8,
+            padx=6,
             cursor="hand2",
         ).pack(side=tk.LEFT)
 
         r2_opts = tk.Frame(b2_frame, bg="#FFFFFF")
-        r2_opts.pack(fill=tk.X, pady=(4, 0))
-        tk.Label(r2_opts, text="Mẫu Poster (1-8):", font=("Segoe UI", 9), bg="#FFFFFF", width=18, anchor="w").pack(side=tk.LEFT)
+        r2_opts.pack(fill=tk.X, pady=(0, 4))
+        tk.Label(r2_opts, text="Mẫu Poster:", font=("Segoe UI", 8), bg="#FFFFFF", fg="#451A03", width=11, anchor="w").pack(side=tk.LEFT)
         ttk.Combobox(
             r2_opts,
             textvariable=self.b2_tpl_var,
             values=self._tpl_options,
             state="readonly",
-            width=30,
-        ).pack(side=tk.LEFT, padx=(6, 10))
+            width=22,
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-        tk.Label(r2_opts, text="Ngày lọc Poster:", font=("Segoe UI", 9), bg="#FFFFFF").pack(side=tk.LEFT)
-        tk.Entry(r2_opts, textvariable=self.b2_poster_date_var, width=12, font=("Segoe UI", 9), justify="center").pack(side=tk.LEFT, padx=4)
-        tk.Label(r2_opts, text="(dd/mm/yyyy, trống = mới nhất)", font=("Segoe UI", 8), bg="#FFFFFF", fg="#64748B").pack(side=tk.LEFT)
+        r2_date = tk.Frame(b2_frame, bg="#FFFFFF")
+        r2_date.pack(fill=tk.X, pady=(0, 6))
+        tk.Label(r2_date, text="Ngày lọc:", font=("Segoe UI", 8), bg="#FFFFFF", fg="#451A03", width=11, anchor="w").pack(side=tk.LEFT)
+        tk.Entry(r2_date, textvariable=self.b2_poster_date_var, width=12, font=("Segoe UI", 8), justify="center").pack(side=tk.LEFT)
+        tk.Label(r2_date, text="(trống = mới nhất)", font=("Segoe UI", 8), bg="#FFFFFF", fg="#92400E").pack(side=tk.LEFT, padx=(4, 0))
 
         self.btn_b2_run = tk.Button(
-            r2_opts,
-            text="⚡ Chạy Bước 2 (Cập nhật & Poster)",
+            b2_frame,
+            text="⚡ BƯỚC 2: CẬP NHẬT & POSTER",
             command=self._run_step2,
             font=("Segoe UI", 9, "bold"),
-            bg="#059669",
+            bg="#B45309",
             fg="#FFFFFF",
+            activebackground="#92400E",
+            activeforeground="#FFFFFF",
             relief=tk.FLAT,
-            padx=12,
-            pady=5,
+            pady=7,
             cursor="hand2",
         )
-        self.btn_b2_run.pack(side=tk.RIGHT)
+        self.btn_b2_run.pack(fill=tk.X)
 
-        # --- KPI Summary & Quick Actions ---
-        kpi_row = tk.Frame(body, bg="#F8FAFC")
+        # --- Left Sidebar: Collapsible Advanced Options (hidden by default) ---
+        self._adv_open = False
+        self._adv_toggle_btn = tk.Button(
+            sidebar,
+            text="▸ Tùy chọn nâng cao",
+            command=self._toggle_advanced_panel,
+            font=("Segoe UI", 8, "bold"),
+            bg="#FFFBEB",
+            fg="#92400E",
+            activebackground="#FEF3C7",
+            relief=tk.FLAT,
+            anchor="w",
+            cursor="hand2",
+        )
+        self._adv_toggle_btn.pack(fill=tk.X, pady=(0, 4))
+
+        self._adv_panel = tk.Frame(sidebar, bg="#FFFFFF", padx=8, pady=6, highlightbackground="#FDE68A", highlightthickness=1)
+        tk.Button(
+            self._adv_panel,
+            text="📄 Chọn nhiều File (.xlsx) cho Bước 1",
+            command=self._pick_b1_files,
+            font=("Segoe UI", 8),
+            bg="#FEF3C7",
+            fg="#78350F",
+            relief=tk.FLAT,
+            pady=4,
+            cursor="hand2",
+        ).pack(fill=tk.X, pady=(0, 4))
+        tk.Checkbutton(
+            self._adv_panel,
+            text="Tự mở file/ảnh kết quả sau khi chạy",
+            variable=self.auto_open_var,
+            command=self._on_toggle_auto_open,
+            font=("Segoe UI", 8),
+            bg="#FFFFFF",
+            fg="#451A03",
+            activebackground="#FFFFFF",
+            anchor="w",
+            cursor="hand2",
+        ).pack(fill=tk.X)
+
+        # --- Left Sidebar: Dynamic Pending Sync & Quick Open Bar ---
+        self.actions_box = tk.Frame(sidebar, bg="#FFFBEB")
+        self.actions_box.pack(side=tk.BOTTOM, fill=tk.X, pady=(6, 0))
+
+        self.btn_flush_pending = tk.Button(
+            self.actions_box,
+            text="🔄 Đẩy thay đổi chờ vào File Tổng",
+            command=self._flush_pending_sync,
+            font=("Segoe UI", 8, "bold"),
+            bg="#DC2626",
+            fg="#FFFFFF",
+            relief=tk.FLAT,
+            pady=5,
+            state=tk.DISABLED,
+            cursor="hand2",
+        )
+        # Packed dynamically only when pending sync exists
+
+        quick_row = tk.Frame(self.actions_box, bg="#FFFBEB")
+        quick_row.pack(fill=tk.X)
+        self.btn_open_master = tk.Button(
+            quick_row,
+            text="📂 Mở File Tổng",
+            command=lambda: self._open_path(self._last_master_path, "File Tổng"),
+            font=("Segoe UI", 8, "bold"),
+            bg="#FEF3C7",
+            fg="#78350F",
+            relief=tk.FLAT,
+            padx=8,
+            pady=5,
+            state=tk.DISABLED,
+            cursor="hand2",
+        )
+        self.btn_open_master.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 3))
+
+        self.btn_open_dir = tk.Button(
+            quick_row,
+            text="📁 Thư mục KQ",
+            command=lambda: self._open_path(self._last_output_dir, "Thư mục Kết quả"),
+            font=("Segoe UI", 8, "bold"),
+            bg="#FEF3C7",
+            fg="#78350F",
+            relief=tk.FLAT,
+            padx=8,
+            pady=5,
+            state=tk.DISABLED,
+            cursor="hand2",
+        )
+        self.btn_open_dir.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(3, 0))
+
+        # Keep hidden reference for poster quick-open state updates
+        self.btn_open_poster = tk.Button(
+            self.actions_box,
+            text="🖼️ Mở Ảnh Poster",
+            command=lambda: self._open_path(self._last_poster_path, "Ảnh Poster"),
+            state=tk.DISABLED,
+        )
+
+        # --- Right Workspace: KPI Cards (Red-Gold theme) ---
+        kpi_row = tk.Frame(workspace, bg="#FFFDF9")
         kpi_row.pack(fill=tk.X, pady=(0, 6))
 
         self._kpi_labels = {}
         kpi_specs = [
-            ("checked", "TỔNG ĐÃ KT", "#EFF6FF", "#1E40AF"),
-            ("dat", "ĐẠT", "#ECFDF5", "#047857"),
-            ("loi", "LỖI", "#FEF2F2", "#B91C1C"),
-            ("rate", "TỶ LỆ LỖI", "#FFFBEB", "#B45309"),
+            ("checked", "TỔNG ĐÃ KT", "#FEF2F2", "#991B1B", "#FECACA"),
+            ("dat", "ĐẠT", "#ECFDF5", "#047857", "#A7F3D0"),
+            ("loi", "LỖI", "#FEF2F2", "#DC2626", "#FCA5A5"),
+            ("rate", "TỶ LỆ LỖI", "#FFFBEB", "#B45309", "#FDE68A"),
         ]
-        for key, title, bg_c, fg_c in kpi_specs:
-            card = tk.Frame(kpi_row, bg=bg_c, padx=10, pady=6, highlightbackground="#CBD5E1", highlightthickness=1)
-            card.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
-            tk.Label(card, text=title, font=("Segoe UI", 8, "bold"), bg=bg_c, fg="#475569").pack(anchor="w")
+        for idx, (key, title, bg_c, fg_c, bd_c) in enumerate(kpi_specs):
+            pad_r = 0 if idx == len(kpi_specs) - 1 else 6
+            card = tk.Frame(kpi_row, bg=bg_c, padx=10, pady=6, highlightbackground=bd_c, highlightthickness=1)
+            card.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, pad_r))
+            tk.Label(card, text=title, font=("Segoe UI", 8, "bold"), bg=bg_c, fg="#57534E").pack(anchor="w")
             lbl_val = tk.Label(card, text="—", font=("Segoe UI", 12, "bold"), bg=bg_c, fg=fg_c)
             lbl_val.pack(anchor="w")
             self._kpi_labels[key] = lbl_val
 
-        actions_box = tk.Frame(kpi_row, bg="#F8FAFC")
-        actions_box.pack(side=tk.RIGHT, padx=(4, 0))
-
-        self.btn_open_master = tk.Button(
-            actions_box,
-            text="📂 Mở File Tổng",
-            command=lambda: self._open_path(self._last_master_path, "File Tổng"),
-            font=("Segoe UI", 9, "bold"),
-            bg="#E2E8F0",
-            fg="#0F172A",
-            relief=tk.FLAT,
-            padx=10,
-            pady=5,
-            state=tk.DISABLED,
-            cursor="hand2",
-        )
-        self.btn_open_master.pack(side=tk.LEFT, padx=2)
-
-        self.btn_open_poster = tk.Button(
-            actions_box,
-            text="🖼️ Mở Ảnh Poster",
-            command=lambda: self._open_path(self._last_poster_path, "Ảnh Poster"),
-            font=("Segoe UI", 9, "bold"),
-            bg="#E2E8F0",
-            fg="#0F172A",
-            relief=tk.FLAT,
-            padx=10,
-            pady=5,
-            state=tk.DISABLED,
-            cursor="hand2",
-        )
-        self.btn_open_poster.pack(side=tk.LEFT, padx=2)
-
-        self.btn_open_dir = tk.Button(
-            actions_box,
-            text="📁 Mở Thư mục Kết quả",
-            command=lambda: self._open_path(self._last_output_dir, "Thư mục Kết quả"),
-            font=("Segoe UI", 9, "bold"),
-            bg="#E2E8F0",
-            fg="#0F172A",
-            relief=tk.FLAT,
-            padx=10,
-            pady=5,
-            state=tk.DISABLED,
-            cursor="hand2",
-        )
-        self.btn_open_dir.pack(side=tk.LEFT, padx=2)
-
-        # --- Busy Indicator, Auto-Open Checkbox & 4-Tab Result Notebook ---
-        status_bar = tk.Frame(body, bg="#F8FAFC")
+        # --- Right Workspace: Busy Indicator ---
+        status_bar = tk.Frame(workspace, bg="#FFFDF9")
         status_bar.pack(fill=tk.X, pady=(0, 4))
-        self.progress = ttk.Progressbar(status_bar, mode="indeterminate", length=160)
+        self.progress = ttk.Progressbar(status_bar, mode="indeterminate", length=150)
         self.progress.pack(side=tk.LEFT, padx=(0, 8))
-        tk.Label(status_bar, textvariable=self.status_var, font=("Segoe UI", 9), bg="#F8FAFC", fg="#334155", anchor="w").pack(
+        tk.Label(status_bar, textvariable=self.status_var, font=("Segoe UI", 9, "bold"), bg="#FFFDF9", fg="#7F1D1D", anchor="w").pack(
             side=tk.LEFT, fill=tk.X, expand=True
         )
-        tk.Checkbutton(
-            status_bar,
-            text="Tự động mở file/ảnh kết quả sau khi chạy xong",
-            variable=self.auto_open_var,
-            command=self._on_toggle_auto_open,
-            font=("Segoe UI", 9),
-            bg="#F8FAFC",
-            fg="#0F172A",
-            activebackground="#F8FAFC",
-            cursor="hand2",
-        ).pack(side=tk.RIGHT, padx=(8, 0))
 
-        self.nb_results = ttk.Notebook(body)
+        # --- Right Workspace: Text Log Box (pack BOTTOM BEFORE Notebook so it is never pushed off-screen) ---
+        log_box = tk.LabelFrame(
+            workspace,
+            text=" 📝 Nhật ký Xử lý ",
+            font=("Segoe UI", 9, "bold"),
+            bg="#FFFFFF",
+            fg="#991B1B",
+            padx=6,
+            pady=4,
+        )
+        log_box.pack(side=tk.BOTTOM, fill=tk.X, pady=(6, 0))
+        log_scroll = ttk.Scrollbar(log_box, orient=tk.VERTICAL)
+        log_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self.txt_log = tk.Text(
+            log_box,
+            height=6,
+            font=("Consolas", 9),
+            bg="#FFFFFF",
+            fg="#1C1917",
+            relief=tk.FLAT,
+            borderwidth=0,
+            yscrollcommand=log_scroll.set,
+        )
+        self.txt_log.pack(fill=tk.BOTH, expand=True)
+        self.log_text = self.txt_log
+        log_scroll.config(command=self.txt_log.yview)
+        self._log("Sẵn sàng xử lý Hồ sơ Kiểm sát Điện tử (HSKSDT).")
+
+        self.nb_results = ttk.Notebook(workspace)
         self.nb_results.pack(fill=tk.BOTH, expand=True)
 
         # Tab 1: DS Cần Kiểm Tra
@@ -503,67 +589,6 @@ class HsksdtDialog(tk.Toplevel):
         self.lbl_poster_preview.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
         self.lbl_poster_preview.bind("<Configure>", self._on_poster_area_resize)
 
-        # Tab 4: Nhật ký & Audit Đối soát
-        self.tab_log = tk.Frame(self.nb_results, bg="#FFFFFF")
-        self.nb_results.add(self.tab_log, text="📝 Nhật ký & Audit Đối soát")
-
-        audit_bar = tk.Frame(self.tab_log, bg="#F1F5F9", padx=8, pady=5)
-        audit_bar.pack(fill=tk.X)
-        tk.Label(
-            audit_bar,
-            text="Lịch sử Đối soát & Audit Log (từng bước)",
-            font=("Segoe UI", 9, "bold"),
-            bg="#F1F5F9",
-            fg="#1E293B",
-            anchor="w",
-        ).pack(side=tk.LEFT, fill=tk.X, expand=True)
-        tk.Button(
-            audit_bar,
-            text="📂 Mở File Audit Log",
-            command=lambda: self._open_path(get_current_audit_log_path(), "File Audit Log"),
-            font=("Segoe UI", 9, "bold"),
-            bg="#334155",
-            fg="#FFFFFF",
-            relief=tk.FLAT,
-            padx=10,
-            pady=4,
-            cursor="hand2",
-        ).pack(side=tk.RIGHT)
-
-        audit_tree_frame = tk.Frame(self.tab_log, bg="#FFFFFF")
-        audit_tree_frame.pack(fill=tk.X, padx=4, pady=(4, 2))
-        self.tree_audit = self._create_treeview(
-            audit_tree_frame,
-            columns=("time", "step", "status", "matched", "added", "errors", "summary"),
-            headers={
-                "time": ("Thời gian", 110, "center"),
-                "step": ("Bước", 80, "center"),
-                "status": ("Trạng thái", 85, "center"),
-                "matched": ("Khớp/Cập nhật", 95, "center"),
-                "added": ("Thêm mới", 80, "center"),
-                "errors": ("Lỗi/Cần KT", 85, "center"),
-                "summary": ("Tóm tắt", 420, "w"),
-            },
-            height=6,
-        )
-
-        log_frame = tk.Frame(self.tab_log, bg="#FFFFFF")
-        log_frame.pack(fill=tk.BOTH, expand=True)
-        log_scroll = ttk.Scrollbar(log_frame, orient=tk.VERTICAL)
-        log_scroll.pack(side=tk.RIGHT, fill=tk.Y)
-        self.txt_log = tk.Text(
-            log_frame,
-            font=("Consolas", 9),
-            bg="#FFFFFF",
-            fg="#0F172A",
-            relief=tk.FLAT,
-            borderwidth=0,
-            yscrollcommand=log_scroll.set,
-        )
-        self.txt_log.pack(fill=tk.BOTH, expand=True)
-        log_scroll.config(command=self.txt_log.yview)
-        self._log("Sẵn sàng xử lý Hồ sơ Kiểm sát Điện tử (HSKSDT).")
-
     def _create_treeview(self, parent, columns, headers, height=10):
         frame = tk.Frame(parent, bg="#FFFFFF")
         frame.pack(fill=tk.BOTH, expand=True)
@@ -588,6 +613,15 @@ class HsksdtDialog(tk.Toplevel):
             tree.column(col, width=width, minwidth=40, anchor=anchor)
         return tree
 
+    def _toggle_advanced_panel(self):
+        self._adv_open = not getattr(self, "_adv_open", False)
+        if self._adv_open:
+            self._adv_toggle_btn.config(text="▾ Tùy chọn nâng cao")
+            self._adv_panel.pack(fill=tk.X, pady=(0, 6), before=self.actions_box)
+        else:
+            self._adv_toggle_btn.config(text="▸ Tùy chọn nâng cao")
+            self._adv_panel.pack_forget()
+
     def _on_toggle_auto_open(self):
         save_config({"auto_open_results": bool(self.auto_open_var.get())})
 
@@ -595,34 +629,94 @@ class HsksdtDialog(tk.Toplevel):
         self.txt_log.insert(tk.END, msg + "\n")
         self.txt_log.see(tk.END)
 
-    def _refresh_audit_table(self):
-        if not hasattr(self, "tree_audit"):
+    def _refresh_pending_sync_button(self, force_enable: bool = False):
+        if not hasattr(self, "btn_flush_pending"):
             return
-        for iid in self.tree_audit.get_children():
-            self.tree_audit.delete(iid)
-        for entry in read_recent_audit_events(limit=50):
-            ts = str(entry.get("timestamp", "") or "")
-            try:
-                time_str = datetime.fromisoformat(ts).strftime("%H:%M:%S %d/%m")
-            except ValueError:
-                time_str = ts
-            details = entry.get("details") or {}
-            matched = details.get("matched_updated") or details.get("updated_cases") or 0
-            added = details.get("new_appended_to_master") or details.get("new_added") or 0
-            errors = details.get("total_errors") if "total_errors" in details else details.get("cases_filtered", 0)
-            self.tree_audit.insert(
-                "",
-                tk.END,
-                values=(
-                    time_str,
-                    entry.get("step", ""),
-                    entry.get("status", ""),
-                    matched,
-                    added,
-                    errors,
-                    entry.get("summary", ""),
-                ),
+        if force_enable:
+            self.btn_flush_pending.config(state=tk.NORMAL)
+            if not self.btn_flush_pending.winfo_manager():
+                self.btn_flush_pending.pack(fill=tk.X, pady=(0, 5))
+            return
+        has_pending = False
+        try:
+            from qlahs_app.hsksdt import core as hsksdt_core
+
+            fn = getattr(hsksdt_core, "has_pending_sync", None)
+            if callable(fn):
+                has_pending = bool(fn())
+        except Exception:
+            has_pending = False
+        if has_pending:
+            self.btn_flush_pending.config(state=tk.NORMAL)
+            if not self.btn_flush_pending.winfo_manager():
+                self.btn_flush_pending.pack(fill=tk.X, pady=(0, 5))
+        else:
+            self.btn_flush_pending.config(state=tk.DISABLED)
+            if self.btn_flush_pending.winfo_manager():
+                self.btn_flush_pending.pack_forget()
+
+    def _flush_pending_sync(self):
+        if self._is_running:
+            return
+        fixed_master = self.fixed_master_var.get().strip()
+        if not fixed_master or not os.path.isfile(fixed_master):
+            messagebox.showwarning(
+                "Thiếu File Tổng cố định",
+                "Vui lòng cấu hình File Tổng Cố định hợp lệ trước khi đẩy thay đổi chờ.",
+                parent=self,
             )
+            return
+        try:
+            from qlahs_app.hsksdt import core as hsksdt_core
+
+            flush_fn = getattr(hsksdt_core, "flush_pending_sync", None)
+        except Exception as exc:
+            flush_fn = None
+            self._log(f"⚠️ Không thể nạp module đồng bộ hàng chờ: {exc}")
+        if not callable(flush_fn):
+            messagebox.showwarning(
+                "Chưa hỗ trợ Pending Sync",
+                "Phiên bản core hiện tại chưa có hàm flush_pending_sync.",
+                parent=self,
+            )
+            return
+
+        self._set_busy(True, "⏳ Đang đẩy thay đổi chờ vào File Tổng cố định...")
+        self._log("\n🔄 Đang đẩy thay đổi chờ (Pending Sync) vào File Tổng cố định...")
+
+        def worker():
+            try:
+                raw = flush_fn(fixed_master)
+                if isinstance(raw, tuple) and len(raw) == 2:
+                    ok = bool(raw[0])
+                    res = raw[1] if isinstance(raw[1], dict) else {"message": str(raw[1])}
+                elif isinstance(raw, dict):
+                    ok = bool(raw.get("ok", not raw.get("error")))
+                    res = raw
+                else:
+                    ok = bool(raw)
+                    res = {"message": str(raw)}
+            except Exception as exc:
+                ok, res = False, {"error": str(exc), "message": str(exc)}
+            if self.winfo_exists():
+                self.after(0, lambda: self._on_flush_pending_done(ok, res))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_flush_pending_done(self, ok: bool, res: dict):
+        self._set_busy(
+            False,
+            "✅ Đã đẩy thay đổi chờ vào File Tổng." if ok else "❌ Chưa đẩy được thay đổi chờ.",
+        )
+        if not ok:
+            err = res.get("error") or res.get("message") or "Không thể đẩy thay đổi chờ vào File Tổng."
+            self._log(f"❌ Lỗi Pending Sync: {err}")
+            messagebox.showwarning("Chưa đẩy được thay đổi chờ", err, parent=self)
+            self._refresh_pending_sync_button()
+            return
+        msg = res.get("message") or "Đã đẩy toàn bộ thay đổi chờ vào File Tổng cố định."
+        self._log(f"✅ {msg}")
+        self._refresh_pending_sync_button()
 
     def _refresh_fixed_master_ui(self):
         fm = self.fixed_master_var.get().strip()
@@ -761,13 +855,13 @@ class HsksdtDialog(tk.Toplevel):
 
     def _on_step1_done(self, ok: bool, res: dict):
         self._set_busy(False, "✅ Hoàn tất Bước 1." if ok else "❌ Bước 1 gặp lỗi.")
-        self._refresh_audit_table()
         if not ok:
             err = res.get("message") or res.get("error") or "Lỗi không xác định."
             self._log(f"❌ Lỗi Bước 1: {err}")
             messagebox.showerror("Lỗi Bước 1", err, parent=self)
             return
 
+        play_startup_sound()
         self._log(f"✅ {res.get('message', 'Hoàn tất Bước 1!')}")
         self._log(
             f"   - Tổng hồ sơ: {res.get('total_cases', 0)} | Mới thêm: {res.get('new_added', 0)} | "
@@ -786,6 +880,15 @@ class HsksdtDialog(tk.Toplevel):
             messagebox.showwarning("Chưa cập nhật được File Tổng cố định", f"Bước 1 đã tạo DS Kiểm tra nhưng chưa ghi được vào File Tổng cố định:\n{err_sync}", parent=self)
         elif isinstance(fs_sync, dict) and fs_sync.get("total_rows") is not None:
             self._log(f"   - Đã ghi vào File Tổng cố định: +{fs_sync.get('appended_count', 0)} mã mới (Tổng {fs_sync.get('total_rows')} dòng).")
+        pending_saved = bool(
+            res.get("pending_sync_saved")
+            or (fs_sync.get("pending_sync_saved") if isinstance(fs_sync, dict) else False)
+        )
+        if pending_saved:
+            self._refresh_pending_sync_button(force_enable=True)
+            self._log("   ⏳ Đã lưu thay đổi vào hàng chờ Pending Sync. Đóng File Tổng (nếu đang mở Read-Only) rồi bấm '🔄 Đẩy thay đổi chờ vào File Tổng'.")
+        else:
+            self._refresh_pending_sync_button()
         changes_preview = res.get("changes_preview") or []
         if changes_preview:
             rows = [c.get("excel_row") for c in changes_preview if c.get("excel_row") is not None]
@@ -858,13 +961,13 @@ class HsksdtDialog(tk.Toplevel):
 
     def _on_step2_done(self, ok: bool, res: dict):
         self._set_busy(False, "✅ Hoàn tất Bước 2." if ok else "❌ Bước 2 gặp lỗi.")
-        self._refresh_audit_table()
         if not ok:
             err = res.get("message") or res.get("error") or "Lỗi không xác định."
             self._log(f"❌ Lỗi Bước 2: {err}")
             messagebox.showerror("Lỗi Bước 2", err, parent=self)
             return
 
+        play_startup_sound()
         self._log(f"✅ {res.get('message', 'Hoàn tất Bước 2!')}")
         self._log(
             f"   - Đối soát Tổng: Khớp cập nhật {res.get('matched_updated', 0)} | "
@@ -878,6 +981,15 @@ class HsksdtDialog(tk.Toplevel):
             messagebox.showwarning("Chưa cập nhật được File Tổng cố định", f"Chưa ghi được kết quả vào File Tổng cố định:\n{err_sync}", parent=self)
         elif isinstance(fs_sync, dict) and fs_sync.get("total_rows") is not None:
             self._log(f"   - Đã đồng bộ File Tổng cố định: cập nhật {fs_sync.get('updated_count', 0)}, thêm mới {fs_sync.get('appended_count', 0)} (Tổng {fs_sync.get('total_rows')} dòng).")
+        pending_saved = bool(
+            res.get("pending_sync_saved")
+            or (fs_sync.get("pending_sync_saved") if isinstance(fs_sync, dict) else False)
+        )
+        if pending_saved:
+            self._refresh_pending_sync_button(force_enable=True)
+            self._log("   ⏳ Đã lưu thay đổi vào hàng chờ Pending Sync. Đóng File Tổng (nếu đang mở Read-Only) rồi bấm '🔄 Đẩy thay đổi chờ vào File Tổng'.")
+        else:
+            self._refresh_pending_sync_button()
         changes_preview = res.get("changes_preview") or []
         if changes_preview:
             self._log(f"   - Chi tiết đồng bộ File Tổng (hiển thị {min(15, len(changes_preview))}/{len(changes_preview)}):")
@@ -1104,6 +1216,7 @@ class HsksdtDialog(tk.Toplevel):
             messagebox.showerror("Lỗi xuất Poster", err or "Không thể tạo file Poster.", parent=self)
             return
 
+        play_startup_sound()
         self._last_poster_path = saved_path
         self.btn_open_poster.config(state=tk.NORMAL)
         self._load_poster_preview(saved_path)
@@ -1116,7 +1229,6 @@ class HsksdtDialog(tk.Toplevel):
             f"Xuất lại Poster Mẫu #{tpl_id}",
             {"poster_path": saved_path, "template_id": tpl_id, "total_errors": total_errors},
         )
-        self._refresh_audit_table()
         if self.auto_open_var.get() and os.path.exists(saved_path):
             self._safe_startfile(saved_path)
 

@@ -87,8 +87,15 @@ def _render_via_html_template(
             reason_s = str(item.get("top_reason", "") or "").replace("\t", " ").replace("\n", " ")[:48]
             lines.append(f"{item.get('unit', '')}\t{err_n}\t{chk_n}\t{rate_s}\t{reason_s}")
 
-        tot_rate_s = f"{(total_errors / total_checked * 100.0):.1f}%" if total_checked > 0 else "0.0%"
-        lines.append(f"TỔNG CỘNG\t{total_errors}\t{total_checked}\t{tot_rate_s}\t")
+        if unit_rows:
+            table_total_checked = sum(int(item.get("checked", 0) or 0) for item in unit_rows)
+            table_total_errors = sum(int(item.get("errors", 0) or 0) for item in unit_rows)
+        else:
+            table_total_checked = total_checked
+            table_total_errors = total_errors
+
+        tot_rate_s = f"{(table_total_errors / table_total_checked * 100.0):.1f}%" if table_total_checked > 0 else "0.0%"
+        lines.append(f"TỔNG CỘNG\t{table_total_errors}\t{table_total_checked}\t{tot_rate_s}\t")
         raw_data = "\n".join(lines)
 
         payload = {
@@ -154,6 +161,13 @@ def _load_pil_font(size, bold=False):
 
 
 def _render_pillow_fallback(unit_rows, output_path, target_date_str, total_errors, total_checked, title_text):
+    if unit_rows:
+        table_total_checked = sum(int(item.get("checked", 0) or 0) for item in unit_rows)
+        table_total_errors = sum(int(item.get("errors", 0) or 0) for item in unit_rows)
+    else:
+        table_total_checked = total_checked
+        table_total_errors = total_errors
+
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
     width = 1280
     visible = unit_rows[:24]
@@ -165,7 +179,7 @@ def _render_pillow_fallback(unit_rows, output_path, target_date_str, total_error
     f_td = _load_pil_font(17, bold=False)
 
     draw.text((48, 30), title_text, font=f_title, fill="#FFD54F")
-    draw.text((48, 72), f"Đợt kiểm tra: {target_date_str} | Tổng kiểm tra: {total_checked} | Lỗi: {total_errors}", font=f_sub, fill="#E2E8F0")
+    draw.text((48, 72), f"Đợt kiểm tra: {target_date_str} | Tổng kiểm tra: {table_total_checked} | Lỗi: {table_total_errors}", font=f_sub, fill="#E2E8F0")
     y = 130
     for i, item in enumerate(visible, 1):
         draw.text((48, y), f"{i}. {item.get('unit', '')}: {item.get('errors', 0)}/{item.get('checked', 0)} vụ lỗi — {item.get('top_reason', '')}", font=f_td, fill="#FFFFFF")
