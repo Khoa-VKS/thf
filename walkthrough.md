@@ -457,3 +457,22 @@ pyinstaller --noconfirm "d:\KHOA LẬP TRÌNH\Bo_Phan_Mem_Chuan_Hoa_QLAHS_Offlin
    - **Kết quả**: `HAS_BTN_SOUND_TEST: True`, `PLAYSOUND_CALLED: True CALL_COUNT: 1`, `TK_SOUND_SMOKE_OK` (exit code `0`).
 
 
+
+---
+
+## 15. Tách Nhánh Độc Lập `module/tong-hop-qua-han`, Đồng Bộ `THFILE-LastVersion` & Sửa Lỗi Lọc `can_bo_sung_ngay`
+
+### 15.1. Tóm tắt Thay đổi
+- **Nhánh độc lập `origin/module/tong-hop-qua-han` (`0914e5c`)**:
+  - Đóng gói riêng module Tổng hợp quá hạn gồm 14 tệp (`qlahs_app/overdue_aggregator.py`, `qlahs_app/overdue_ui.py`, `qlahs_app/ui.py` shim, `run_tong_hop_qua_han.py`, `tests/test_overdue_aggregator.py`, tài liệu & assets liên quan) lên nhánh orphan riêng để các dự án khác clone về chỉnh sửa độc lập.
+  - Kiểm thử trên nhánh: `python -m unittest tests/test_overdue_aggregator.py` -> `Ran 20 tests in 13.819s` (**OK**).
+- **Đồng bộ `main` theo `THFILE-LastVersion` (`fe981b6`)**:
+  - Sao lưu trạng thái làm việc trước đó vào `git stash` (`backup-before-lastversion-fe981b6`) và fast-forward `main` từ `7ae8edc` lên `fe981b6`.
+- **Sửa lỗi hồi quy lọc `can_bo_sung_ngay` (`qlahs_app/exporters.py`)**:
+  - Bổ sung điều kiện `and "trong thời hiệu" not in combined_low` vào `has_no_th_date` trong `filter_records_by_preset` để không gộp nhầm hồ sơ đang `"Trong thời hiệu"` vào nhóm thiếu ngày thời hiệu (`TB_06` trong `test_filter_records_by_preset_canh_bao_and_can_bo_sung_ngay`).
+
+### 15.2. Kết quả Kiểm thử Toàn bộ
+```powershell
+python -m unittest discover -s tests -p "test_*.py"
+```
+- **Kết quả**: `Ran 96 tests in 86.603s` — **OK** (96/96 đạt, exit code `0`).

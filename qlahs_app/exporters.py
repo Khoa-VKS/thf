@@ -3629,6 +3629,7 @@ def filter_records_by_preset(records: list[dict], filter_type: str, unit_filter:
                 not str(rec.get("ngay_het_thoi_hieu") or "").strip()
                 and not _is_expired_thoi_hieu_text(combined, combined_low)
                 and "sắp hết" not in combined_low
+                and "trong thời hiệu" not in combined_low
             )
             if _is_missing_thoi_hieu_date_text(combined_low) or has_no_th_date:
                 result.append(rec)
