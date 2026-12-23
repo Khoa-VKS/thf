@@ -3342,25 +3342,55 @@ class PostLoadSelectionDialog(tk.Toplevel):
             font=("Segoe UI", 9, "bold"),
             bg="#FEF3C7",
             fg="#92400E",
+            wraplength=470,
             justify=tk.LEFT,
         )
         self.lbl_unit_warn.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.btn_enrich_units = tk.Button(
             self.unit_warn_frame,
-            text="🔗 Bù Đắp Đơn Vị Từ File Lần Trước / File Tổng",
+            text="🔗 Bù Đắp Đơn Vị VKS",
             font=("Segoe UI", 8, "bold"),
             bg="#D97706",
             fg="white",
             activebackground="#B45309",
             activeforeground="white",
-            padx=10,
-            pady=4,
+            padx=12,
+            pady=5,
             relief=tk.FLAT,
             cursor="hand2",
             command=self._on_enrich_units_click,
         )
         self.btn_enrich_units.pack(side=tk.RIGHT, padx=(8, 0))
         self._refresh_missing_unit_banner()
+
+        # Dải Bồi Đắp Số/Ngày/Cơ Quan TĐC–ĐC từ Sổ Tổng Hợp cũ (đặt ngay trên Dashboard nạp dữ liệu)
+        self.tdc_enrich_frame = tk.Frame(body, bg="#ECFDF5", padx=10, pady=8, relief=tk.SOLID, bd=1)
+        self.lbl_tdc_info = tk.Label(
+            self.tdc_enrich_frame,
+            text="",
+            font=("Segoe UI", 9, "bold"),
+            bg="#ECFDF5",
+            fg="#065F46",
+            wraplength=470,
+            justify=tk.LEFT,
+        )
+        self.lbl_tdc_info.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.btn_enrich_tdc_dlg = tk.Button(
+            self.tdc_enrich_frame,
+            text="📋 Bồi Đắp TĐC/ĐC",
+            font=("Segoe UI", 8, "bold"),
+            bg="#0F766E",
+            fg="white",
+            activebackground="#115E59",
+            activeforeground="white",
+            padx=12,
+            pady=5,
+            relief=tk.FLAT,
+            cursor="hand2",
+            command=self._on_enrich_tdc_click,
+        )
+        self.btn_enrich_tdc_dlg.pack(side=tk.RIGHT, padx=(8, 0))
+        self._refresh_missing_tdc_banner()
 
         note = tk.Label(
             body,
@@ -3439,6 +3469,90 @@ class PostLoadSelectionDialog(tk.Toplevel):
     def _on_enrich_units_click(self):
         if self.on_enrich_units_cb:
             self.on_enrich_units_cb(parent_dlg=self, on_done_cb=self._refresh_missing_unit_banner)
+
+    def _refresh_missing_tdc_banner(self):
+        is_case = any(
+            isinstance(r, dict) and str(r.get("ma_vu_an") or "").strip()
+            for r in (self.records_ref or [])
+        )
+        if not is_case:
+            self.tdc_enrich_frame.pack_forget()
+            return
+        missing_so = sum(
+            1 for r in (self.records_ref or [])
+            if isinstance(r, dict) and not str(r.get("so_qd_tdc_dc") or "").strip()
+        )
+        missing_ng = sum(
+            1 for r in (self.records_ref or [])
+            if isinstance(r, dict) and not str(r.get("ngay_qd_tdc_dc") or "").strip()
+        )
+        self.lbl_tdc_info.config(
+            text=(
+                f"📋 Còn {missing_so:,} vụ thiếu Số QĐ TĐC/ĐC ({missing_ng:,} vụ thiếu Ngày) — "
+                f"Bồi đắp từ Sổ Tổng Hợp cũ (ưu tiên CQĐT, chỉ điền ô trống)."
+            )
+        )
+        self.tdc_enrich_frame.pack(fill=tk.X, pady=(0, 8))
+
+    def _on_enrich_tdc_click(self):
+        legacy_path = filedialog.askopenfilename(
+            parent=self,
+            title="Chọn file Sổ Tổng Hợp Vụ Án cũ (vd: Tong_hop_Vu_an.xlsx)",
+            filetypes=[("Excel files", "*.xlsx *.xlsm"), ("All files", "*.*")],
+        )
+        if not legacy_path:
+            return
+
+        from qlahs_app.tdc_lookup import (
+            enrich_cases_tdc_from_lookup,
+            load_tdc_lookup_from_tong_hop,
+        )
+
+        prog = ModernProgressDialog(self, "Đang quét Sổ Tổng Hợp cũ (Streaming)...")
+
+        def _worker():
+            try:
+                lookup = load_tdc_lookup_from_tong_hop(
+                    legacy_path,
+                    prefer_source="CQĐT",
+                    progress_cb=lambda t, s: self.after(0, lambda tt=t, ss=s: prog.update_progress(tt, ss)),
+                )
+                stats = enrich_cases_tdc_from_lookup(
+                    self.records_ref,
+                    lookup,
+                    overwrite=False,
+                )
+
+                def _done():
+                    prog.close()
+                    self._refresh_missing_tdc_banner()
+                    play_startup_sound()
+                    messagebox.showinfo(
+                        "Hoàn tất bồi đắp TĐC/ĐC",
+                        (
+                            f"Đã tra cứu {len(lookup):,} mã vụ án từ sổ tổng hợp cũ.\n"
+                            f"(Ưu tiên CQĐT, dự phòng VKS — chỉ điền ô đang trống)\n\n"
+                            f"• Số vụ khớp mã: {stats['matched_cases']:,}/{stats['total_records']:,}\n"
+                            f"• Điền bổ sung Số QĐ TĐC/ĐC: {stats['filled_so_qd']:,}\n"
+                            f"• Điền bổ sung Ngày QĐ TĐC/ĐC: {stats['filled_ngay_qd']:,}\n"
+                            f"• Điền bổ sung Cơ quan ra QĐ: {stats['filled_co_quan']:,}"
+                        ),
+                        parent=self,
+                    )
+
+                self.after(0, _done)
+            except Exception as exc:
+                def _err(e=exc):
+                    prog.close()
+                    messagebox.showerror(
+                        "Lỗi đọc file tổng hợp cũ",
+                        f"Không thể đọc file đã chọn:\n{e}",
+                        parent=self,
+                    )
+
+                self.after(0, _err)
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _on_confirm_process(self):
         chosen = self.var_preset.get()
