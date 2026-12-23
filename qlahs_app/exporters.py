@@ -2663,24 +2663,42 @@ def export_reconciliation_excel(records, out_filepath, banner_prefix=None):
         ("trang_thai_vu_an", "Trạng thái vụ án", 24, "center", "334155"),
         ("trang_thai_bieu_mau", "Trạng thái biểu mẫu", 22, "left", "334155"),
         ("ten_don_vi_moi_nhat", "TÊN ĐƠN VỊ CẬP NHẬT MỚI NHẤT", 32, "left", "0E7490"),
+
+        ("so_qd_tdc_dc", "Số QĐ TĐC / ĐC", 20, "center", "475569"),
+        ("ngay_qd_tdc_dc", "Ngày QĐ TĐC / ĐC", 16, "center", "475569"),
+        ("co_quan_qd_tdc_dc", "Cơ quan ra QĐ TĐC / ĐC", 30, "left", "475569"),
+        ("thoi_diem_xay_ra", "Thời điểm xảy ra vụ án", 18, "center", "475569"),
+
+        ("so_cao_trang", "Số cáo trạng", 18, "center", "1D4ED8"),
+        ("ngay_cao_trang", "Ngày ban hành cáo trạng", 18, "center", "1D4ED8"),
+        ("don_vi_cao_trang", "Đơn vị ban hành cáo trạng", 28, "left", "1D4ED8"),
+        ("ngay_chuyen_toa", "Ngày chuyển hồ sơ sang Tòa", 18, "center", "1D4ED8"),
+
+        ("so_bi_can_da_phe_chuan", "Số bị can đã phê chuẩn", 14, "center", "15803D"),
+        ("so_bi_can_tam_dinh_chi", "Số bị can tạm đình chỉ", 14, "center", "15803D"),
+        ("so_bi_can_dinh_chi", "Số bị can đình chỉ", 13, "center", "15803D"),
+        ("so_bi_can_tam_giam", "Số bị can đang tạm giam", 14, "center", "15803D"),
+        ("so_bi_can_duoi_18", "Số bị can dưới 18 tuổi", 14, "center", "15803D"),
+        ("so_bi_can_phap_nhan", "Số bị can là pháp nhân", 14, "center", "15803D"),
     ]
+    last_col_letter = get_column_letter(len(COLUMNS_29))
     
     # Rows 1-3 Banner Title
-    ws1.merge_cells("A1:AD1")
+    ws1.merge_cells(f"A1:{last_col_letter}1")
     ws1["A1"] = "VIỆN KIỂM SÁT NHÂN DÂN THÀNH PHỐ HỒ CHÍ MINH"
     ws1["A1"].font = Font(name="Segoe UI", size=12, bold=True, color="FBBF24")
     ws1["A1"].fill = PatternFill(start_color="07172C", end_color="07172C", fill_type="solid")
     ws1["A1"].alignment = Alignment(horizontal="center", vertical="center")
     ws1.row_dimensions[1].height = 28
     
-    ws1.merge_cells("A2:AD2")
+    ws1.merge_cells(f"A2:{last_col_letter}2")
     ws1["A2"] = "KẾT QUẢ RÀ SOÁT, ĐỐI CHIẾU & HỢP NHẤT DỮ LIỆU ĐA NGUỒN QLAHS"
     ws1["A2"].font = Font(name="Segoe UI", size=15, bold=True, color="FFFFFF")
     ws1["A2"].fill = PatternFill(start_color="0B2545", end_color="0B2545", fill_type="solid")
     ws1["A2"].alignment = Alignment(horizontal="center", vertical="center")
     ws1.row_dimensions[2].height = 34
     
-    ws1.merge_cells("A3:AD3")
+    ws1.merge_cells(f"A3:{last_col_letter}3")
     ws1["A3"] = f"★ Đã đối chiếu & hợp nhất thành công: {len(records):,} vụ án - Tách riêng Lãnh đạo Viện, Lãnh đạo Phòng & Kiểm sát viên ★"
     ws1["A3"].font = Font(name="Segoe UI", size=10, bold=True, color="047857")
     ws1["A3"].fill = PatternFill(start_color="ECFDF5", end_color="ECFDF5", fill_type="solid")
@@ -2696,6 +2714,9 @@ def export_reconciliation_excel(records, out_filepath, banner_prefix=None):
         ("S4:V4", "5. BỊ CAN & TỘI DANH", "166534", "DCFCE7"),
         ("W4:Z4", "6. PHÂN CÔNG LÃNH ĐẠO & CÁN BỘ NGHIỆP VỤ", "581C87", "F3E8FF"),
         ("AA4:AD4", "7. TIẾN ĐỘ, TRẠNG THÁI & ĐƠN VỊ MỚI NHẤT", "334155", "F1F5F9"),
+        ("AE4:AH4", "8. QUYẾT ĐỊNH TĐC / ĐC & THỜI ĐIỂM XẢY RA", "475569", "F1F5F9"),
+        ("AI4:AL4", "9. CÁO TRẠNG & CHUYỂN TÒA", "1D4ED8", "DBEAFE"),
+        ("AM4:AR4", "10. THỐNG KÊ CHI TIẾT BỊ CAN / BỊ CÁO", "15803D", "DCFCE7"),
     ]
     ws1.row_dimensions[4].height = 24
     for range_str, g_title, bg_color, text_color in GROUP_BANNERS:
@@ -2735,7 +2756,11 @@ def export_reconciliation_excel(records, out_filepath, banner_prefix=None):
     font_ld_v = Font(name="Segoe UI", size=9, bold=True, color="581C87")
     font_ld_p = Font(name="Segoe UI", size=9, bold=True, color="6B21A8")
 
-    DATE_FIELDS = {"ngay_qd_khoi_to", "ngay_thu_ly", "ngay_tiep_nhan", "thoi_han_giai_quyet", "ngay_het_thoi_hieu"}
+    DATE_FIELDS = {
+        "ngay_qd_khoi_to", "ngay_thu_ly", "ngay_tiep_nhan", "thoi_han_giai_quyet",
+        "ngay_het_thoi_hieu", "ngay_qd_tdc_dc", "thoi_diem_xay_ra",
+        "ngay_cao_trang", "ngay_chuyen_toa",
+    }
 
     for r_idx, rec in enumerate(records, 6):
         ws1.row_dimensions[r_idx].height = 23
@@ -2824,7 +2849,7 @@ def export_reconciliation_excel(records, out_filepath, banner_prefix=None):
                     cell.fill = PatternFill(start_color="F5F3FF", end_color="F5F3FF", fill_type="solid")
                     cell.font = Font(name="Segoe UI", size=9, bold=True, color="581C87")
                     
-    ws1.auto_filter.ref = f"A5:AD{len(records) + 5}"
+    ws1.auto_filter.ref = f"A5:{last_col_letter}{len(records) + 5}"
     ws1.freeze_panes = "D6"
 
     wb_out.active = 0

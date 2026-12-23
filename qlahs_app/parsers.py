@@ -304,6 +304,8 @@ def parse_case_header_to_col_map(row):
         "bm": None,
         "dv": None,
         "dv_moi": None,
+        "qd_tdc_dc": None,
+        "thoi_diem_xay_ra": None,
     }
     has_explicit_va = False
     has_explicit_dv = False
@@ -334,6 +336,10 @@ def parse_case_header_to_col_map(row):
             col_map["tt"] = idx
         elif "trạng thái biểu mẫu" in c_text or "biểu mẫu" in c_text:
             col_map["bm"] = idx
+        elif "quyết định tạm đình chỉ" in c_text or "quyết định đình chỉ" in c_text:
+            col_map["qd_tdc_dc"] = idx
+        elif "thời điểm xảy ra" in c_text:
+            col_map["thoi_diem_xay_ra"] = idx
         elif "mới nhất" in c_text or "cập nhật mới" in c_text or "đơn vị cập nhật" in c_text:
             col_map["dv_moi"] = idx
         elif c_text in ("đơn vị2", "đơn vị 2", "đơn vị vks thụ lý", "vks thụ lý", "đơn vị thụ lý", "đơn vị vks"):
@@ -369,6 +375,8 @@ def detect_initial_case_col_map(raw_rows):
         "bm": None,
         "dv": None,
         "dv_moi": None,
+        "qd_tdc_dc": None,
+        "thoi_diem_xay_ra": None,
     }
     col_scores = {}
     for r in raw_rows[:35]:
@@ -716,12 +724,26 @@ def detect_data_format(raw_rows):
     if is_defendant:
         return "DEFENDANT"
 
-    # 3. Nhận diện Báo cáo Hồ sơ vụ án
+    # 3. Nhận diện Báo cáo Hồ sơ vụ án (bảng phẳng 1 dòng/vụ)
+    # Lưu ý: File copy tay đa dòng từ màn hình QLAHS (vd. Án đang giải quyết, TĐC, ĐC)
+    # cũng có 'trạng thái biểu mẫu', 'trạng thái vụ án', 'lưu hành nội bộ' nhưng KHÔNG có 'cán bộ thụ lý'.
+    # Phải ưu tiên phân loại là 'CASE' nếu phát hiện tín hiệu khối đa dòng / cột 'thông tin thụ lý'.
+    has_multiline_case_signals = (
+        "thông tin thụ lý" in sample_text
+        or "số thụ lý:" in sample_text
+        or "ngày thụ lý:" in sample_text
+        or "đơn vị vks thụ lý:" in sample_text
+        or "quyết định tạm đình chỉ" in sample_text
+        or "quyết định đình chỉ" in sample_text
+    )
     is_case_report = (
-        "danh sách hồ sơ vụ án" in sample_text
-        or ("thông tin vụ án" in sample_text and ("tội" in sample_text or "loại tội" in sample_text) and "loại thụ lý" in sample_text and "số thụ lý:" not in sample_text)
-        or ("trạng thái biểu mẫu" in sample_text and "trạng thái vụ án" in sample_text and "cán bộ thụ lý" not in sample_text)
-        or (has_va_code and "lưu hành nội bộ" in sample_text and "cán bộ thụ lý" not in sample_text)
+        not has_multiline_case_signals
+        and (
+            "danh sách hồ sơ vụ án" in sample_text
+            or ("thông tin vụ án" in sample_text and ("tội" in sample_text or "loại tội" in sample_text) and "loại thụ lý" in sample_text and "số thụ lý:" not in sample_text)
+            or ("trạng thái biểu mẫu" in sample_text and "trạng thái vụ án" in sample_text and "cán bộ thụ lý" not in sample_text)
+            or (has_va_code and "lưu hành nội bộ" in sample_text and "cán bộ thụ lý" not in sample_text)
+        )
     )
     if is_case_report:
         return "CASE_REPORT"
@@ -1439,6 +1461,8 @@ def parse_qlahs_case_rows(raw_rows, progress_cb=None, filename=""):
             v_tt = get_cell_val(col_map.get("tt"))
             v_bm = get_cell_val(col_map.get("bm"))
             v_dv_moi = get_cell_val(col_map.get("dv_moi"))
+            v_qd = get_cell_val(col_map.get("qd_tdc_dc"))
+            v_tdxr = get_cell_val(col_map.get("thoi_diem_xay_ra"))
 
             # Lưới an toàn tự chữa lành nếu dữ liệu từng dòng bị xô lệch
             if is_procedural_status_text(v_cb):
@@ -1473,6 +1497,14 @@ def parse_qlahs_case_rows(raw_rows, progress_cb=None, filename=""):
                             rec["thoi_han_giai_quyet"] = ln.split(":", 1)[1].strip()
                         elif ln_low.startswith("ngày hết thời hiệu"):
                             rec["ngay_het_thoi_hieu"] = ln.split(":", 1)[1].strip()
+                        elif ln_low.startswith("số cáo trạng:"):
+                            rec["so_cao_trang"] = ln.split(":", 1)[1].strip()
+                        elif ln_low.startswith("ngày ban hành cáo trạng:"):
+                            rec["ngay_cao_trang"] = ln.split(":", 1)[1].strip()
+                        elif ln_low.startswith("đơn vị ban hành cáo trạng:"):
+                            rec["don_vi_cao_trang"] = ln.split(":", 1)[1].strip()
+                        elif ln_low.startswith("ngày chuyển hồ sơ sang tòa:"):
+                            rec["ngay_chuyen_toa"] = ln.split(":", 1)[1].strip()
                         elif "thời hiệu" in ln_low or "quá hạn" in ln_low or "sắp hết" in ln_low:
                             rec["canh_bao_thoi_hieu"] = ln
                         elif ln.startswith("VA_") and not rec["ma_vu_an"]:
@@ -1512,13 +1544,44 @@ def parse_qlahs_case_rows(raw_rows, progress_cb=None, filename=""):
             if v_bc:
                 bc_lines = [ln.strip() for ln in v_bc.replace("\r\n", "\n").split("\n") if ln.strip()]
                 for ln in bc_lines:
-                    v_bc_low = ln.lower()
-                    if v_bc_low.startswith("bị can đầu vụ:"):
-                        rec["bi_can_dau_vu"] = ln.split(":", 1)[1].strip()
-                    elif v_bc_low.startswith("tổng bị can khởi tố:") or v_bc_low.startswith("tổng số bị can:"):
-                        rec["tong_bi_can"] = ln.split(":", 1)[1].strip()
+                    ln_clean = ln.lstrip("-•* ").strip()
+                    v_bc_low = ln_clean.lower()
+                    if v_bc_low.startswith("bị can đầu vụ:") or v_bc_low.startswith("bị can/bị cáo đầu vụ:"):
+                        rec["bi_can_dau_vu"] = ln_clean.split(":", 1)[1].strip()
+                    elif (
+                        v_bc_low.startswith("tổng bị can khởi tố:")
+                        or v_bc_low.startswith("tổng số bị can:")
+                        or v_bc_low.startswith("tổng bị can/bị cáo khởi tố:")
+                    ):
+                        rec["tong_bi_can"] = ln_clean.split(":", 1)[1].strip()
+                    elif v_bc_low.startswith("số bị can đã phê chuẩn:") or v_bc_low.startswith("số bị can/bị cáo đã phê chuẩn:"):
+                        rec["so_bi_can_da_phe_chuan"] = ln_clean.split(":", 1)[1].strip()
+                    elif v_bc_low.startswith("số bị can tạm đình chỉ:"):
+                        rec["so_bi_can_tam_dinh_chi"] = ln_clean.split(":", 1)[1].strip()
+                    elif v_bc_low.startswith("số bị can đình chỉ:"):
+                        rec["so_bi_can_dinh_chi"] = ln_clean.split(":", 1)[1].strip()
+                    elif v_bc_low.startswith("số bị can đang tạm giam:") or v_bc_low.startswith("số bị can/bị cáo đang tạm giam:"):
+                        rec["so_bi_can_tam_giam"] = ln_clean.split(":", 1)[1].strip()
+                    elif v_bc_low.startswith("số bị can dưới 18 tuổi:") or v_bc_low.startswith("số bị can/bị cáo dưới 18 tuổi:"):
+                        rec["so_bi_can_duoi_18"] = ln_clean.split(":", 1)[1].strip()
+                    elif v_bc_low.startswith("số bị can là pháp nhân:"):
+                        rec["so_bi_can_phap_nhan"] = ln_clean.split(":", 1)[1].strip()
                     elif not rec["bi_can_dau_vu"]:
-                        rec["bi_can_dau_vu"] = ln
+                        rec["bi_can_dau_vu"] = ln_clean
+
+            if v_qd:
+                qd_lines = [ln.strip() for ln in v_qd.replace("\r\n", "\n").split("\n") if ln.strip()]
+                for ln in qd_lines:
+                    q_low = ln.lower()
+                    if q_low.startswith("số:"):
+                        rec["so_qd_tdc_dc"] = ln.split(":", 1)[1].strip()
+                    elif q_low.startswith("ngày:"):
+                        rec["ngay_qd_tdc_dc"] = ln.split(":", 1)[1].strip()
+                    elif q_low.startswith("cơ quan:"):
+                        rec["co_quan_qd_tdc_dc"] = ln.split(":", 1)[1].strip()
+
+            if v_tdxr and not rec["thoi_diem_xay_ra"]:
+                rec["thoi_diem_xay_ra"] = v_tdxr
 
             if v_td:
                 if rec["dieu_luat"]:
@@ -1656,9 +1719,9 @@ def parse_standardized_case_rows(raw_rows, progress_cb=None, filename=""):
                     col_map["ten_vu_an"] = c_i
                 elif "tỉnh" in c_low or "thành phố" in c_low:
                     col_map["tinh_thanh"] = c_i
-                elif "số qđ khởi tố" in c_low or "số qđ" in c_low:
+                elif ("số qđ khởi tố" in c_low or "số qđ" in c_low) and "tđc" not in c_low and "đc" not in c_low:
                     col_map["so_qd_khoi_to"] = c_i
-                elif "ngày ra qđ" in c_low or "ngày qđ" in c_low:
+                elif ("ngày ra qđ" in c_low or "ngày qđ" in c_low) and "tđc" not in c_low and "đc" not in c_low:
                     col_map["ngay_qd_khoi_to"] = c_i
                 elif "đơn vị ra qđ" in c_low or "cơ quan khởi tố" in c_low:
                     col_map["don_vi_khoi_to"] = c_i
@@ -1706,6 +1769,34 @@ def parse_standardized_case_rows(raw_rows, progress_cb=None, filename=""):
                     col_map["trang_thai_bieu_mau"] = c_i
                 elif "mới nhất" in c_low or "cập nhật mới" in c_low or "đơn vị cập nhật" in c_low:
                     col_map["ten_don_vi_moi_nhat"] = c_i
+                elif "số qđ tđc" in c_low:
+                    col_map["so_qd_tdc_dc"] = c_i
+                elif "ngày qđ tđc" in c_low:
+                    col_map["ngay_qd_tdc_dc"] = c_i
+                elif "cơ quan ra qđ tđc" in c_low:
+                    col_map["co_quan_qd_tdc_dc"] = c_i
+                elif "thời điểm xảy ra" in c_low:
+                    col_map["thoi_diem_xay_ra"] = c_i
+                elif "số cáo trạng" in c_low:
+                    col_map["so_cao_trang"] = c_i
+                elif "ngày ban hành cáo trạng" in c_low:
+                    col_map["ngay_cao_trang"] = c_i
+                elif "đơn vị ban hành cáo trạng" in c_low:
+                    col_map["don_vi_cao_trang"] = c_i
+                elif "ngày chuyển hồ sơ sang tòa" in c_low:
+                    col_map["ngay_chuyen_toa"] = c_i
+                elif "số bị can đã phê chuẩn" in c_low:
+                    col_map["so_bi_can_da_phe_chuan"] = c_i
+                elif "số bị can tạm đình chỉ" in c_low:
+                    col_map["so_bi_can_tam_dinh_chi"] = c_i
+                elif "số bị can đình chỉ" in c_low:
+                    col_map["so_bi_can_dinh_chi"] = c_i
+                elif "số bị can đang tạm giam" in c_low:
+                    col_map["so_bi_can_tam_giam"] = c_i
+                elif "số bị can dưới 18 tuổi" in c_low:
+                    col_map["so_bi_can_duoi_18"] = c_i
+                elif "số bị can là pháp nhân" in c_low:
+                    col_map["so_bi_can_phap_nhan"] = c_i
             break
 
     if header_idx is None:
@@ -1731,7 +1822,11 @@ def parse_standardized_case_rows(raw_rows, progress_cb=None, filename=""):
             rec[k] = get_val(k)
 
         # Định dạng ngày chuẩn DD/MM/YYYY
-        for dk in ("ngay_qd_khoi_to", "ngay_thu_ly", "ngay_tiep_nhan", "thoi_han_giai_quyet", "ngay_het_thoi_hieu"):
+        for dk in (
+            "ngay_qd_khoi_to", "ngay_thu_ly", "ngay_tiep_nhan", "thoi_han_giai_quyet",
+            "ngay_het_thoi_hieu", "ngay_qd_tdc_dc", "thoi_diem_xay_ra",
+            "ngay_cao_trang", "ngay_chuyen_toa",
+        ):
             if rec.get(dk):
                 rec[dk] = format_date_str(rec[dk])
 
@@ -1863,6 +1958,34 @@ def parse_standardized_tin_bao_rows(raw_rows, progress_cb=None, filename=""):
                     col_map["ghi_chu"] = c_i
                 elif "mới nhất" in c_low or "cập nhật mới" in c_low or "đơn vị cập nhật" in c_low:
                     col_map["ten_don_vi_moi_nhat"] = c_i
+                elif "số qđ tđc" in c_low:
+                    col_map["so_qd_tdc_dc"] = c_i
+                elif "ngày qđ tđc" in c_low:
+                    col_map["ngay_qd_tdc_dc"] = c_i
+                elif "cơ quan ra qđ tđc" in c_low:
+                    col_map["co_quan_qd_tdc_dc"] = c_i
+                elif "thời điểm xảy ra" in c_low:
+                    col_map["thoi_diem_xay_ra"] = c_i
+                elif "số cáo trạng" in c_low:
+                    col_map["so_cao_trang"] = c_i
+                elif "ngày ban hành cáo trạng" in c_low:
+                    col_map["ngay_cao_trang"] = c_i
+                elif "đơn vị ban hành cáo trạng" in c_low:
+                    col_map["don_vi_cao_trang"] = c_i
+                elif "ngày chuyển hồ sơ sang tòa" in c_low:
+                    col_map["ngay_chuyen_toa"] = c_i
+                elif "số bị can đã phê chuẩn" in c_low:
+                    col_map["so_bi_can_da_phe_chuan"] = c_i
+                elif "số bị can tạm đình chỉ" in c_low:
+                    col_map["so_bi_can_tam_dinh_chi"] = c_i
+                elif "số bị can đình chỉ" in c_low:
+                    col_map["so_bi_can_dinh_chi"] = c_i
+                elif "số bị can đang tạm giam" in c_low:
+                    col_map["so_bi_can_tam_giam"] = c_i
+                elif "số bị can dưới 18 tuổi" in c_low:
+                    col_map["so_bi_can_duoi_18"] = c_i
+                elif "số bị can là pháp nhân" in c_low:
+                    col_map["so_bi_can_phap_nhan"] = c_i
             break
 
     if header_idx is None:

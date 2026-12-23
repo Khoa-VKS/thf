@@ -476,3 +476,37 @@ pyinstaller --noconfirm "d:\KHOA LẬP TRÌNH\Bo_Phan_Mem_Chuan_Hoa_QLAHS_Offlin
 python -m unittest discover -s tests -p "test_*.py"
 ```
 - **Kết quả**: `Ran 96 tests in 86.603s` — **OK** (96/96 đạt, exit code `0`).
+
+---
+
+## 16. Sửa Nhận Diện Copy Tay Đa Dòng, Mở Rộng 14 Cột Mới (Gói 3) & Round-Trip 44 Cột
+
+### 16.1. Tóm tắt Thay đổi
+- **Sửa phân loại `CASE` vs `CASE_REPORT` (`qlahs_app/parsers.py`)**:
+  - Bổ sung `has_multiline_case_signals` (`"thông tin thụ lý"`, `"số thụ lý:"`, `"ngày thụ lý:"`, `"đơn vị vks thụ lý:"`, `"quyết định tạm đình chỉ"`, `"quyết định đình chỉ"`) để ngăn `is_case_report` nhận nhầm các file copy tay đa dòng (có `"trạng thái biểu mẫu"`, `"trạng thái vụ án"`, `"lưu hành nội bộ"` nhưng không có `"cán bộ thụ lý"`).
+  - Không làm ảnh hưởng các báo cáo phẳng 8 cột (`Danh_sách_hồ_sơ_vụ_án_hình_sự_16122026.xlsx`, `Danh sách hồ sơ vụ án hình sự_23122026.xlsx`).
+- **Mở rộng schema vụ án từ 30 → 44 cột (`qlahs_app/normalizers.py`, `qlahs_app/parsers.py`, `qlahs_app/exporters.py`)**:
+  - Bổ sung 14 cột phát sinh mới (append sau `ten_don_vi_moi_nhat`):
+    - Nhóm A (4 cột): `so_qd_tdc_dc`, `ngay_qd_tdc_dc`, `co_quan_qd_tdc_dc`, `thoi_diem_xay_ra`
+    - Nhóm B (4 cột): `so_cao_trang`, `ngay_cao_trang`, `don_vi_cao_trang`, `ngay_chuyen_toa`
+    - Nhóm C (6 cột): `so_bi_can_da_phe_chuan`, `so_bi_can_tam_dinh_chi`, `so_bi_can_dinh_chi`, `so_bi_can_tam_giam`, `so_bi_can_duoi_18`, `so_bi_can_phap_nhan`
+  - Chuẩn hóa nhãn `Bị can/bị cáo đầu vụ:` và `Tổng bị can/bị cáo khởi tố:`.
+  - Mở rộng sheet `Danh_Sach_Hop_Nhat_Chuan_Hoa` (`A`–`AR`, 10 nhóm màu, `auto_filter` động) và **giữ nguyên 100%** sheet `Danh_Sach_Gui_Don_Vi` (8 cột).
+- **Hỗ trợ đọc ngược (round-trip) file 44 cột (`qlahs_app/parsers.py`)**:
+  - Ánh xạ đủ 14 cột mới trong `parse_standardized_case_rows` và chặn nhánh `"số qđ"`/`"ngày qđ"` của khởi tố không bắt nhầm `"số qđ tđc / đc"` / `"ngày qđ tđc / đc"`.
+  - Định dạng `DD/MM/YYYY` cho 4 cột ngày mới (`ngay_qd_tdc_dc`, `thoi_diem_xay_ra`, `ngay_cao_trang`, `ngay_chuyen_toa`).
+- **Unit tests (`tests/test_qlahs_suite.py`)**:
+  - Thêm `test_detect_multiline_copy_tay_with_form_status_and_repeated_headers`, `test_detect_flat_case_report_not_hijacked_by_qd_khoi_to_label`, và `test_round_trip_standardized_44_col_case_rows`.
+
+### 16.2. Kết quả Kiểm chứng
+- **Hợp nhất thực tế (`D:\như`)**:
+  - `như 23122026.xlsx`: `CASE`, **283/283** vụ.
+  - `như 23122026 tđc đc'.xlsx`: `CASE`, **135/135** vụ (`134` TĐC + `1` ĐC).
+  - `Danh sách hồ sơ vụ án hình sự_23122026.xlsx`: `CASE_REPORT`, **8/8** vụ.
+  - Round-trip `Ket_Qua_Ra_Soat_Doi_Chieu_QLAHS_23122026_14h34.xlsx`: **284/284** vụ, bảo toàn cả `so_qd_khoi_to`/`ngay_qd_khoi_to` (**256/256**) và đủ 14/14 cột mới.
+- **Kiểm thử hồi quy các file ngày 16/12 & thư mục con**: 7/7 file đọc sạch, không phát sinh lỗi (`COPY_TAY.xlsx`: `457`, `Danh_sách_hồ_sơ_vụ_án_hình_sự_16122026.xlsx`: `460`, `16h10.xlsx`: `460`, `16h06.xlsx`: `456`).
+- **Kiểm thử tự động toàn bộ**:
+  ```powershell
+  python -m unittest discover -s tests -p "test_*.py"
+  ```
+  - **Kết quả**: `Ran 99 tests in 90.346s` — **OK** (99/99 đạt, exit code `0`).

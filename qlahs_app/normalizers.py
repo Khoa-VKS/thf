@@ -365,6 +365,26 @@ COLUMNS_CASE_29 = [
 
     # Nhóm 8: Đơn vị VKS cập nhật mới nhất (Kế thừa từ rà soát thực tế)
     ("ten_don_vi_moi_nhat", "Tên đơn vị cập nhật mới nhất", 220),
+
+    # Nhóm 9: Quyết định Tạm đình chỉ / Đình chỉ & Thời điểm xảy ra vụ án
+    ("so_qd_tdc_dc", "Số QĐ TĐC / ĐC", 150),
+    ("ngay_qd_tdc_dc", "Ngày QĐ TĐC / ĐC", 120),
+    ("co_quan_qd_tdc_dc", "Cơ quan ra QĐ TĐC / ĐC", 220),
+    ("thoi_diem_xay_ra", "Thời điểm xảy ra vụ án", 130),
+
+    # Nhóm 10: Thông tin Cáo trạng & Chuyển Tòa
+    ("so_cao_trang", "Số cáo trạng", 140),
+    ("ngay_cao_trang", "Ngày ban hành cáo trạng", 130),
+    ("don_vi_cao_trang", "Đơn vị ban hành cáo trạng", 210),
+    ("ngay_chuyen_toa", "Ngày chuyển hồ sơ sang Tòa", 130),
+
+    # Nhóm 11: Thống kê chi tiết bị can / bị cáo
+    ("so_bi_can_da_phe_chuan", "Số bị can đã phê chuẩn", 115),
+    ("so_bi_can_tam_dinh_chi", "Số bị can tạm đình chỉ", 115),
+    ("so_bi_can_dinh_chi", "Số bị can đình chỉ", 110),
+    ("so_bi_can_tam_giam", "Số bị can đang tạm giam", 115),
+    ("so_bi_can_duoi_18", "Số bị can dưới 18 tuổi", 110),
+    ("so_bi_can_phap_nhan", "Số bị can là pháp nhân", 110),
 ]
 COLUMNS_CASE_30 = COLUMNS_CASE_29
 COLUMNS_CASE_27 = COLUMNS_CASE_29

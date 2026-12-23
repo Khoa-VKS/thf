@@ -1803,6 +1803,97 @@ class TestTpHcmDepartmentAndPhucThamRules(unittest.TestCase):
             self.assertTrue(os.path.exists(out_png))
             self.assertGreater(os.path.getsize(out_png), 0)
 
+    def test_detect_multiline_copy_tay_with_form_status_and_repeated_headers(self):
+        from qlahs_app.parsers import detect_data_format, parse_qlahs_case_rows
+
+        rows = [
+            ["STT", "Thông tin vụ án", "Thông tin thụ lý", "Thông tin bị can", "Thông tin tội danh", "Loại tội", "Trạng thái vụ án", "Quyết định tạm đình chỉ", "Thời điểm xảy ra vụ án", "Trạng thái biểu mẫu"],
+            [1, "VA_E01.59_2611_0026", "Số thụ lý: 270321676", "", "1.Điều 290, khoản 4", "Đặc biệt nghiêm trọng", "Điều tra: Tạm đình chỉ vụ án", "Số: 1219/BC", "7/11/2025", "Đã phát hành văn bản: 10"],
+            ["", "Tên vụ TĐC", "Ngày thụ lý: 05/11/2026", "", "", "", "", "Ngày: 05/11/2026", "", "Lưu hành nội bộ: 7"],
+            ["", "Ngày hết thời hiệu truy cứu TNHS: 11/07/2045", "Đơn vị VKS thụ lý: Phòng 2", "", "", "", "", "Cơ quan: VKSND TP.HCM", "", ""],
+            # Header lặp đổi từ 10 cột (TĐC) sang 9 cột (ĐC), không có dòng trống ngăn cách
+            ["STT", "Thông tin vụ án", "Thông tin thụ lý", "Thông tin bị can/bị cáo", "Thông tin tội danh", "Loại tội", "Trạng thái vụ án", "Quyết định đình chỉ", "Trạng thái biểu mẫu"],
+            [1, "VA_E01.59_2601_0057", "Số thụ lý: 789", "Bị can/bị cáo đầu vụ: Đinh Quốc Hùng", "1.Điều 123, khoản 1", "Đặc biệt nghiêm trọng", "Điều tra: Đình chỉ vụ án", "Số: 983/BC", "Đã phát hành văn bản: 8"],
+            ["", "Đinh Quốc Hùng - Giết người", "Ngày thụ lý: 29/01/2026", "Tổng bị can/bị cáo khởi tố: 1", "", "", "", "Ngày: 29/09/2026", "Lưu hành nội bộ: 4"],
+            ["", "Số cáo trạng: 12/CT-VKS", "Đơn vị VKS thụ lý: Phòng 2", "Số bị can đình chỉ: 1", "", "", "", "Cơ quan: VKSND TP.HCM", ""],
+            ["", "Ngày ban hành cáo trạng: 10/02/2026", "", "Số bị can dưới 18 tuổi: 0", "", "", "", "", ""],
+            ["", "Đơn vị ban hành cáo trạng: VKSND TP.HCM", "", "Số bị can là pháp nhân: 0", "", "", "", "", ""],
+            ["", "Ngày chuyển hồ sơ sang Tòa: 12/02/2026", "", "Số bị can đã phê chuẩn: 0", "", "", "", "", ""],
+            ["", "Đã hoàn thành", "", "", "", "", "", "", ""],
+        ]
+
+        self.assertEqual(detect_data_format(rows), "CASE")
+        records = parse_qlahs_case_rows(rows)
+        self.assertEqual(len(records), 2)
+        self.assertEqual(records[0]["ma_vu_an"], "VA_E01.59_2611_0026")
+        self.assertEqual(records[0]["ngay_het_thoi_hieu"], "11/07/2045")
+        self.assertEqual(records[0]["so_qd_tdc_dc"], "1219/BC")
+        self.assertEqual(records[0]["ngay_qd_tdc_dc"], "05/11/2026")
+        self.assertEqual(records[0]["co_quan_qd_tdc_dc"], "VKSND TP.HCM")
+        self.assertEqual(records[0]["thoi_diem_xay_ra"], "7/11/2025")
+        self.assertIn("Lưu hành nội bộ: 7", records[0]["trang_thai_bieu_mau"])
+        self.assertEqual(records[1]["ma_vu_an"], "VA_E01.59_2601_0057")
+        self.assertEqual(records[1]["so_thu_ly"], "789")
+        self.assertEqual(records[1]["bi_can_dau_vu"], "Đinh Quốc Hùng")
+        self.assertEqual(records[1]["tong_bi_can"], "1")
+        self.assertEqual(records[1]["so_bi_can_dinh_chi"], "1")
+        self.assertEqual(records[1]["so_bi_can_da_phe_chuan"], "0")
+        self.assertEqual(records[1]["so_bi_can_duoi_18"], "0")
+        self.assertEqual(records[1]["so_bi_can_phap_nhan"], "0")
+        self.assertEqual(records[1]["so_cao_trang"], "12/CT-VKS")
+        self.assertEqual(records[1]["ngay_cao_trang"], "10/02/2026")
+        self.assertEqual(records[1]["don_vi_cao_trang"], "VKSND TP.HCM")
+        self.assertEqual(records[1]["ngay_chuyen_toa"], "12/02/2026")
+        self.assertEqual(records[1]["so_qd_tdc_dc"], "983/BC")
+        self.assertEqual(records[1]["ngay_qd_tdc_dc"], "29/09/2026")
+        self.assertIn("Lưu hành nội bộ: 4", records[1]["trang_thai_bieu_mau"])
+
+    def test_detect_flat_case_report_not_hijacked_by_qd_khoi_to_label(self):
+        from qlahs_app.parsers import detect_data_format
+
+        flat_rows = [
+            ["DANH SÁCH HỒ SƠ VỤ ÁN", "", "", "", "", "", "", ""],
+            ["STT", "Thông tin vụ án", "Loại tội", "Tội", "Thông tin bị can", "Loại thụ lý", "Trạng thái vụ án", "Trạng thái biểu mẫu"],
+            [1, "VA_E01.59_2612_0083\nNgày ra QĐ khởi tố: 10/12/2026", "Nghiêm trọng", "Điều 174", "", "Thụ lý mới", "Điều tra: Đang giải quyết", "Đã phát hành văn bản: 4\nLưu hành nội bộ: 1"],
+        ]
+        self.assertEqual(detect_data_format(flat_rows), "CASE_REPORT")
+
+    def test_round_trip_standardized_44_col_case_rows(self):
+        from qlahs_app.parsers import parse_standardized_case_rows
+
+        rows = [
+            [
+                "STT", "Mã vụ án", "Đơn vị VKS thụ lý",
+                "Số QĐ TĐC / ĐC", "Ngày QĐ TĐC / ĐC", "Cơ quan ra QĐ TĐC / ĐC", "Thời điểm xảy ra vụ án",
+                "Số cáo trạng", "Ngày ban hành cáo trạng", "Đơn vị ban hành cáo trạng", "Ngày chuyển hồ sơ sang Tòa",
+                "Số bị can đã phê chuẩn", "Số bị can tạm đình chỉ", "Số bị can đình chỉ",
+                "Số bị can đang tạm giam", "Số bị can dưới 18 tuổi", "Số bị can là pháp nhân",
+            ],
+            [
+                1, "VA_E01.59_2611_0026", "Phòng 2 - VKSND TP.HCM",
+                "1219/BC-VKSHCM-P2", "05/11/2026", "VKSND TP.HCM", "07/11/2025",
+                "12/CT-VKS", "10/02/2026", "VKSND TP.HCM", "12/02/2026",
+                "2", "1", "0", "1", "0", "0",
+            ],
+        ]
+        records = parse_standardized_case_rows(rows)
+        self.assertEqual(len(records), 1)
+        r = records[0]
+        self.assertEqual(r["so_qd_tdc_dc"], "1219/BC-VKSHCM-P2")
+        self.assertEqual(r["ngay_qd_tdc_dc"], "05/11/2026")
+        self.assertEqual(r["co_quan_qd_tdc_dc"], "VKSND TP.HCM")
+        self.assertEqual(r["thoi_diem_xay_ra"], "07/11/2025")
+        self.assertEqual(r["so_cao_trang"], "12/CT-VKS")
+        self.assertEqual(r["ngay_cao_trang"], "10/02/2026")
+        self.assertEqual(r["don_vi_cao_trang"], "VKSND TP.HCM")
+        self.assertEqual(r["ngay_chuyen_toa"], "12/02/2026")
+        self.assertEqual(r["so_bi_can_da_phe_chuan"], "2")
+        self.assertEqual(r["so_bi_can_tam_dinh_chi"], "1")
+        self.assertEqual(r["so_bi_can_dinh_chi"], "0")
+        self.assertEqual(r["so_bi_can_tam_giam"], "1")
+        self.assertEqual(r["so_bi_can_duoi_18"], "0")
+        self.assertEqual(r["so_bi_can_phap_nhan"], "0")
+
 
 if __name__ == "__main__":
     unittest.main()
