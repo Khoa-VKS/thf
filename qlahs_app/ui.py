@@ -3508,7 +3508,7 @@ class PostLoadSelectionDialog(tk.Toplevel):
             load_tdc_lookup_from_tong_hop,
         )
 
-        prog = ModernProgressDialog(self, "Đang quét Sổ Tổng Hợp cũ (Streaming)...")
+        prog = LoadingDialog(self, "Đang quét Sổ Tổng Hợp cũ", "Đang quét streaming Sổ Tổng Hợp cũ (~1 phút lần đầu)...")
 
         def _worker():
             try:
@@ -6007,7 +6007,7 @@ class QLAHSApp(tk.Tk):
             load_tdc_lookup_from_tong_hop,
         )
 
-        prog = ModernProgressDialog(self, "Đang quét Sổ Tổng Hợp cũ (Streaming)...")
+        prog = LoadingDialog(self, "Đang quét Sổ Tổng Hợp cũ", "Đang quét streaming Sổ Tổng Hợp cũ (~1 phút lần đầu)...")
 
         def _worker():
             try:
