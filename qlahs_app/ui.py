@@ -3515,7 +3515,10 @@ class PostLoadSelectionDialog(tk.Toplevel):
                 lookup = load_tdc_lookup_from_tong_hop(
                     legacy_path,
                     prefer_source="CQĐT",
-                    progress_cb=lambda t, s: self.after(0, lambda tt=t, ss=s: prog.update_progress(tt, ss)),
+                    progress_cb=lambda t, s: self.after(
+                        0,
+                        lambda tt=t, ss=s: prog.update_message(tt, ss) if prog.winfo_exists() else None,
+                    ),
                 )
                 stats = enrich_cases_tdc_from_lookup(
                     self.records_ref,
@@ -6011,7 +6014,10 @@ class QLAHSApp(tk.Tk):
                 lookup = load_tdc_lookup_from_tong_hop(
                     legacy_path,
                     prefer_source="CQĐT",
-                    progress_cb=lambda t, s: self.after(0, lambda tt=t, ss=s: prog.update_progress(tt, ss)),
+                    progress_cb=lambda t, s: self.after(
+                        0,
+                        lambda tt=t, ss=s: prog.update_message(tt, ss) if prog.winfo_exists() else None,
+                    ),
                 )
                 stats = enrich_cases_tdc_from_lookup(
                     self.records,
