@@ -1,0 +1,94 @@
+"""Unit tests for streaming TDC/DC lookup enrichment using synthetic data only."""
+
+import os
+import tempfile
+import unittest
+
+import openpyxl
+
+from qlahs_app.tdc_lookup import (
+    enrich_cases_tdc_from_lookup,
+    load_tdc_lookup_from_tong_hop,
+)
+
+
+def _create_mock_tong_hop(filepath: str) -> None:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Tong_hop"
+    ws.append(
+        [
+            "STT",
+            "Mã vụ án PM",
+            "Mã vụ án file QLA",
+            "CQĐT TĐC - ĐC - HỦY KT > Số",
+            "CQĐT TĐC - ĐC - HỦY KT > Ngày tháng",
+            "VKS TĐC - ĐC - HỦY KT > Số",
+            "VKS TĐC - ĐC - HỦY KT > Ngày tháng",
+            "MÃ LÀM BÁO CÁO > MÃ VA PM",
+        ]
+    )
+    # Row 1: Both CQDT and VKS present -> CQDT takes priority by default
+    ws.append([1, "VA_FAKE_001", "", "100/QĐ-CQĐT", "01/05/2024", "200/QĐ-VKS", "02/05/2024", ""])
+    # Row 2: Only VKS present, matched via C162 (Mã vụ án file QLA) -> fallback to VKS
+    ws.append([2, "", "VA_FAKE_002", "", "", "300/QĐ-VKS", "15/06/2024", ""])
+    # Row 3: Older entry for VA_FAKE_003
+    ws.append([3, "", "", "10/QĐ-CQĐT", "01/01/2023", "", "", "VA_FAKE_003"])
+    # Row 4: Newer entry for VA_FAKE_003 -> should win
+    ws.append([4, "", "", "99/QĐ-CQĐT", "20/10/2025", "", "", "VA_FAKE_003"])
+    wb.save(filepath)
+    wb.close()
+
+
+class TestTdcLookupEnrichment(unittest.TestCase):
+    def test_load_and_enrich_prefer_cqdt_fill_empty_only(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mock_xlsx = os.path.join(tmpdir, "mock_tong_hop.xlsx")
+            _create_mock_tong_hop(mock_xlsx)
+
+            lookup = load_tdc_lookup_from_tong_hop(mock_xlsx, prefer_source="CQĐT")
+            self.assertEqual(len(lookup), 3)
+            self.assertEqual(lookup["VA_FAKE_001"]["so_qd_tdc_dc"], "100/QĐ-CQĐT")
+            self.assertEqual(lookup["VA_FAKE_001"]["co_quan_qd_tdc_dc"], "Cơ quan điều tra")
+            self.assertEqual(lookup["VA_FAKE_002"]["so_qd_tdc_dc"], "300/QĐ-VKS")
+            self.assertEqual(lookup["VA_FAKE_002"]["co_quan_qd_tdc_dc"], "Viện kiểm sát")
+            self.assertEqual(lookup["VA_FAKE_003"]["so_qd_tdc_dc"], "99/QĐ-CQĐT")
+            self.assertEqual(lookup["VA_FAKE_003"]["ngay_qd_tdc_dc"], "20/10/2025")
+
+            records = [
+                # Existing so_qd should NOT be overwritten; missing ngay & co_quan filled
+                {
+                    "ma_vu_an": "VA_FAKE_001",
+                    "so_qd_tdc_dc": "EXISTING/SO",
+                    "ngay_qd_tdc_dc": "",
+                    "co_quan_qd_tdc_dc": "",
+                },
+                # All empty -> filled from VKS fallback
+                {
+                    "ma_vu_an": "va_fake_002",
+                    "so_qd_tdc_dc": "",
+                    "ngay_qd_tdc_dc": "",
+                    "co_quan_qd_tdc_dc": "",
+                },
+                # Unmatched record -> untouched
+                {
+                    "ma_vu_an": "VA_FAKE_999",
+                    "so_qd_tdc_dc": "",
+                    "ngay_qd_tdc_dc": "",
+                    "co_quan_qd_tdc_dc": "",
+                },
+            ]
+            stats = enrich_cases_tdc_from_lookup(records, lookup, overwrite=False)
+            self.assertEqual(stats["matched_cases"], 2)
+            self.assertEqual(stats["filled_so_qd"], 1)
+            self.assertEqual(stats["filled_ngay_qd"], 2)
+            self.assertEqual(stats["filled_co_quan"], 2)
+            self.assertEqual(records[0]["so_qd_tdc_dc"], "EXISTING/SO")
+            self.assertEqual(records[0]["ngay_qd_tdc_dc"], "01/05/2024")
+            self.assertEqual(records[1]["so_qd_tdc_dc"], "300/QĐ-VKS")
+            self.assertEqual(records[1]["co_quan_qd_tdc_dc"], "Viện kiểm sát")
+            self.assertEqual(records[2]["so_qd_tdc_dc"], "")
+
+
+if __name__ == "__main__":
+    unittest.main()

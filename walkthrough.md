@@ -510,3 +510,20 @@ python -m unittest discover -s tests -p "test_*.py"
   python -m unittest discover -s tests -p "test_*.py"
   ```
   - **Kết quả**: `Ran 99 tests in 90.346s` — **OK** (99/99 đạt, exit code `0`).
+
+---
+
+## 17. Bồi Đắp Số/Ngày/Cơ Quan TĐC–ĐC Từ Sổ Tổng Hợp Cũ (Streaming Offline)
+
+### 17.1. Tóm tắt Thay đổi
+- **Module mới (`qlahs_app/tdc_lookup.py`)**:
+  - `load_tdc_lookup_from_tong_hop(...)`: đọc streaming `read_only=True, data_only=True` các file nặng (vd `Tong_hop_Vu_an.xlsx`, ~77.3 MB, `76,313` × `264`), tự ánh xạ 3 cột mã vụ án (`Mã vụ án PM`, `Mã vụ án file QLA`, `MÃ LÀM BÁO CÁO > MÃ VA PM`), ưu tiên `CQĐT` (dự phòng `VKS` khi CQĐT trống), chọn ngày QĐ mới nhất khi trùng mã; không in/log nội dung hồ sơ.
+  - `enrich_cases_tdc_from_lookup(...)`: chỉ điền vào ô đang trống (`overwrite=False`) cho `so_qd_tdc_dc`, `ngay_qd_tdc_dc`, `co_quan_qd_tdc_dc` và trả thống kê đếm.
+- **Giao diện (`qlahs_app/ui.py`)**:
+  - Bổ sung nút **`📋  Bồi Đắp TĐC/ĐC`** ngay dưới `Hồ Sơ KS Điện Tử` (nhóm `CHUYÊN ĐỀ ĐỘC LẬP`), chạy nền có thanh tiến trình offline 100%, cập nhật trực tiếp vào bảng đang mở.
+- **Kiểm thử (`tests/test_tdc_lookup.py`)**:
+  - Unit test dùng 100% dữ liệu giả lập kiểm chứng 3 cột khóa, ưu tiên `CQĐT` → dự phòng `VKS`, chọn ngày mới nhất, và chỉ điền ô đang trống.
+
+### 17.2. Kết quả Kiểm thử
+- `py_compile`: Sạch không lỗi cú pháp.
+- `python -m unittest discover -s tests -p "test_*.py"`: **`Ran 100 tests in 92.532s` — OK** (exit code `0`).
