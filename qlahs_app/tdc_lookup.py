@@ -16,6 +16,8 @@ def _norm_case_code(val: Any) -> str:
         return ""
     s = str(val).strip().replace("\xa0", " ").upper()
     s = re.sub(r"\s+", "", s)
+    # Strip optional 'VA_' / 'VA-' prefix so legacy Tong_hop codes match QLAHS codes
+    s = re.sub(r"^VA[_\-\.]?", "", s)
     return s
 
 
@@ -31,6 +33,34 @@ def _extract_sort_date(ngay_str: str) -> datetime:
     return dt if dt is not None else datetime(1900, 1, 1)
 
 
+def _split_combined_qd_cell(val: Any) -> tuple[str, str]:
+    """
+    Split combined decision text like '1234 05/06/2024', '123/QĐ ngày 05/06/2024',
+    or Excel datetime objects into (so_qd, ngay_qd).
+    """
+    if val is None:
+        return "", ""
+    if isinstance(val, datetime):
+        return "", val.strftime("%d/%m/%Y")
+    s = _norm_text(val)
+    if not s:
+        return "", ""
+    # Pure ISO datetime string e.g. '2024-06-05 00:00:00'
+    if re.match(r"^\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2}:\d{2})?$", s):
+        return "", format_date_str(s)
+    # Match date DD/MM/YYYY or D/M/YYYY (with optional preceding 'ngày')
+    m = re.search(r"(?:ngày\s+)?(\d{1,2}[/\-\.]\d{1,2}[/\-\.]\d{2,4})", s, flags=re.IGNORECASE)
+    if m:
+        ngay_raw = m.group(1)
+        ngay = format_date_str(ngay_raw)
+        so_part = s[: m.start()].strip(" \t\r\n,;:-\"'\\")
+        so_part = re.sub(r"^(?:số|so)\s*[:\-]?\s*", "", so_part, flags=re.IGNORECASE).strip()
+        return so_part, ngay
+    # Only decision number without date
+    so_only = re.sub(r"^(?:số|so)\s*[:\-]?\s*", "", s, flags=re.IGNORECASE).strip(" \t\r\n,;:-\"'\\")
+    return so_only, ""
+
+
 def _find_tong_hop_col_indices(header_row: tuple[Any, ...]) -> dict[str, Any]:
     """Identify case-code and TĐC/ĐC decision column indices from header row."""
     code_cols: list[int] = []
@@ -38,8 +68,12 @@ def _find_tong_hop_col_indices(header_row: tuple[Any, ...]) -> dict[str, Any]:
         "code_cols": code_cols,
         "cqdt_so": None,
         "cqdt_ngay": None,
+        "cqdt_qd_va": None,
+        "cqdt_qd_bc": None,
         "vks_so": None,
         "vks_ngay": None,
+        "vks_qd_va": None,
+        "vks_qd_bc": None,
     }
     for ci, raw in enumerate(header_row):
         h = _norm_text(raw).lower()
@@ -49,12 +83,20 @@ def _find_tong_hop_col_indices(header_row: tuple[Any, ...]) -> dict[str, Any]:
             if ci not in code_cols:
                 code_cols.append(ci)
         elif "cqđt" in h and ("tđc" in h or "đc" in h or "tạm đình chỉ" in h or "đình chỉ" in h):
-            if h.endswith("> số") or h.endswith(" số"):
+            if "qđ vụ án" in h:
+                idx["cqdt_qd_va"] = ci
+            elif "qđ bị can" in h:
+                idx["cqdt_qd_bc"] = ci
+            elif h.endswith("> số") or h.endswith(" số"):
                 idx["cqdt_so"] = ci
             elif "ngày" in h:
                 idx["cqdt_ngay"] = ci
         elif "vks" in h and ("tđc" in h or "đc" in h or "tạm đình chỉ" in h or "đình chỉ" in h):
-            if h.endswith("> số") or h.endswith(" số"):
+            if "qđ vụ án" in h:
+                idx["vks_qd_va"] = ci
+            elif "qđ bị can" in h:
+                idx["vks_qd_bc"] = ci
+            elif h.endswith("> số") or h.endswith(" số"):
                 idx["vks_so"] = ci
             elif "ngày" in h:
                 idx["vks_ngay"] = ci
@@ -96,8 +138,12 @@ def load_tdc_lookup_from_tong_hop(
 
         i_cq_so = col_idx["cqdt_so"]
         i_cq_ngay = col_idx["cqdt_ngay"]
+        i_cq_va = col_idx["cqdt_qd_va"]
+        i_cq_bc = col_idx["cqdt_qd_bc"]
         i_vks_so = col_idx["vks_so"]
         i_vks_ngay = col_idx["vks_ngay"]
+        i_vks_va = col_idx["vks_qd_va"]
+        i_vks_bc = col_idx["vks_qd_bc"]
 
         total_rows = ws.max_row or 0
         for row_num, row in enumerate(ws.iter_rows(min_row=2, values_only=True), 2):
@@ -122,10 +168,20 @@ def load_tdc_lookup_from_tong_hop(
             if not codes:
                 continue
 
-            cq_so = _norm_text(row[i_cq_so]) if (i_cq_so is not None and i_cq_so < len(row)) else ""
-            cq_ngay = format_date_str(row[i_cq_ngay]) if (i_cq_ngay is not None and i_cq_ngay < len(row)) else ""
-            vks_so = _norm_text(row[i_vks_so]) if (i_vks_so is not None and i_vks_so < len(row)) else ""
-            vks_ngay = format_date_str(row[i_vks_ngay]) if (i_vks_ngay is not None and i_vks_ngay < len(row)) else ""
+            cq_va_so, cq_va_ng = _split_combined_qd_cell(row[i_cq_va]) if (i_cq_va is not None and i_cq_va < len(row)) else ("", "")
+            cq_bc_so, cq_bc_ng = _split_combined_qd_cell(row[i_cq_bc]) if (i_cq_bc is not None and i_cq_bc < len(row)) else ("", "")
+            vks_va_so, vks_va_ng = _split_combined_qd_cell(row[i_vks_va]) if (i_vks_va is not None and i_vks_va < len(row)) else ("", "")
+            vks_bc_so, vks_bc_ng = _split_combined_qd_cell(row[i_vks_bc]) if (i_vks_bc is not None and i_vks_bc < len(row)) else ("", "")
+
+            cq_so_sep = _norm_text(row[i_cq_so]) if (i_cq_so is not None and i_cq_so < len(row)) else ""
+            cq_ng_sep = format_date_str(row[i_cq_ngay]) if (i_cq_ngay is not None and i_cq_ngay < len(row)) else ""
+            vks_so_sep = _norm_text(row[i_vks_so]) if (i_vks_so is not None and i_vks_so < len(row)) else ""
+            vks_ng_sep = format_date_str(row[i_vks_ngay]) if (i_vks_ngay is not None and i_vks_ngay < len(row)) else ""
+
+            cq_so = cq_va_so or cq_bc_so or cq_so_sep
+            cq_ngay = cq_va_ng or cq_bc_ng or cq_ng_sep
+            vks_so = vks_va_so or vks_bc_so or vks_so_sep
+            vks_ngay = vks_va_ng or vks_bc_ng or vks_ng_sep
 
             if not (cq_so or cq_ngay or vks_so or vks_ngay):
                 continue

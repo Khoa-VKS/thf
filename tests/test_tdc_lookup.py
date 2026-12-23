@@ -48,12 +48,12 @@ class TestTdcLookupEnrichment(unittest.TestCase):
 
             lookup = load_tdc_lookup_from_tong_hop(mock_xlsx, prefer_source="CQĐT")
             self.assertEqual(len(lookup), 3)
-            self.assertEqual(lookup["VA_FAKE_001"]["so_qd_tdc_dc"], "100/QĐ-CQĐT")
-            self.assertEqual(lookup["VA_FAKE_001"]["co_quan_qd_tdc_dc"], "Cơ quan điều tra")
-            self.assertEqual(lookup["VA_FAKE_002"]["so_qd_tdc_dc"], "300/QĐ-VKS")
-            self.assertEqual(lookup["VA_FAKE_002"]["co_quan_qd_tdc_dc"], "Viện kiểm sát")
-            self.assertEqual(lookup["VA_FAKE_003"]["so_qd_tdc_dc"], "99/QĐ-CQĐT")
-            self.assertEqual(lookup["VA_FAKE_003"]["ngay_qd_tdc_dc"], "20/10/2025")
+            self.assertEqual(lookup["FAKE_001"]["so_qd_tdc_dc"], "100/QĐ-CQĐT")
+            self.assertEqual(lookup["FAKE_001"]["co_quan_qd_tdc_dc"], "Cơ quan điều tra")
+            self.assertEqual(lookup["FAKE_002"]["so_qd_tdc_dc"], "300/QĐ-VKS")
+            self.assertEqual(lookup["FAKE_002"]["co_quan_qd_tdc_dc"], "Viện kiểm sát")
+            self.assertEqual(lookup["FAKE_003"]["so_qd_tdc_dc"], "99/QĐ-CQĐT")
+            self.assertEqual(lookup["FAKE_003"]["ngay_qd_tdc_dc"], "20/10/2025")
 
             records = [
                 # Existing so_qd should NOT be overwritten; missing ngay & co_quan filled
@@ -88,6 +88,44 @@ class TestTdcLookupEnrichment(unittest.TestCase):
             self.assertEqual(records[1]["so_qd_tdc_dc"], "300/QĐ-VKS")
             self.assertEqual(records[1]["co_quan_qd_tdc_dc"], "Viện kiểm sát")
             self.assertEqual(records[2]["so_qd_tdc_dc"], "")
+
+    def test_combined_qd_vu_an_and_bi_can_columns(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mock_xlsx = os.path.join(tmpdir, "mock_combined_qd.xlsx")
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "Tong_hop"
+            ws.append(
+                [
+                    "STT",
+                    "CQĐT TĐC - ĐC - HỦY KT > QĐ VỤ ÁN",
+                    "CQĐT TĐC - ĐC - HỦY KT > QĐ BỊ CAN",
+                    "VKS TĐC - ĐC - HuỶ KT > QĐ VỤ ÁN",
+                    "VKS TĐC - ĐC - HuỶ KT > QĐ BỊ CAN",
+                    "Mã vụ án PM",
+                ]
+            )
+            ws.append([1, "1234 05/06/2024", "", "9999 07/06/2024", "", "VA_COMB_001"])
+            ws.append([2, "", "Số: 55/QĐ ngày 12/08/2025", "", "", "COMB_002"])
+            ws.append([3, "", "", "777 01/02/2023", "", "VA_COMB_003"])
+            wb.save(mock_xlsx)
+            wb.close()
+
+            lookup = load_tdc_lookup_from_tong_hop(mock_xlsx, prefer_source="CQĐT")
+            self.assertEqual(lookup["COMB_001"]["so_qd_tdc_dc"], "1234")
+            self.assertEqual(lookup["COMB_001"]["ngay_qd_tdc_dc"], "05/06/2024")
+            self.assertEqual(lookup["COMB_001"]["co_quan_qd_tdc_dc"], "Cơ quan điều tra")
+            self.assertEqual(lookup["COMB_002"]["so_qd_tdc_dc"], "55/QĐ")
+            self.assertEqual(lookup["COMB_002"]["ngay_qd_tdc_dc"], "12/08/2025")
+            self.assertEqual(lookup["COMB_003"]["so_qd_tdc_dc"], "777")
+            self.assertEqual(lookup["COMB_003"]["ngay_qd_tdc_dc"], "01/02/2023")
+            self.assertEqual(lookup["COMB_003"]["co_quan_qd_tdc_dc"], "Viện kiểm sát")
+            # Cross-match legacy code without VA_ prefix against QLAHS code with VA_ prefix
+            recs = [{"ma_vu_an": "VA_COMB_002", "so_qd_tdc_dc": "", "ngay_qd_tdc_dc": "", "co_quan_qd_tdc_dc": ""}]
+            stats = enrich_cases_tdc_from_lookup(recs, lookup, overwrite=False)
+            self.assertEqual(stats["matched_cases"], 1)
+            self.assertEqual(recs[0]["so_qd_tdc_dc"], "55/QĐ")
+            self.assertEqual(recs[0]["ngay_qd_tdc_dc"], "12/08/2025")
 
 
 if __name__ == "__main__":
