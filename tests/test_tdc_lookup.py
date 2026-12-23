@@ -127,6 +127,28 @@ class TestTdcLookupEnrichment(unittest.TestCase):
             self.assertEqual(recs[0]["so_qd_tdc_dc"], "55/QĐ")
             self.assertEqual(recs[0]["ngay_qd_tdc_dc"], "12/08/2025")
 
+    def test_cqdt_overwrites_existing_vks_decision(self):
+        lookup = {
+            "CASE_001": {
+                "so_qd_tdc_dc": "88/QĐ-CQĐT",
+                "ngay_qd_tdc_dc": "10/09/2025",
+                "co_quan_qd_tdc_dc": "Cơ quan điều tra",
+            }
+        }
+        records = [
+            {
+                "ma_vu_an": "VA_CASE_001",
+                "so_qd_tdc_dc": "12/BC-VKSHCM-P2",
+                "ngay_qd_tdc_dc": "01/09/2025",
+                "co_quan_qd_tdc_dc": "Viện Kiểm sát nhân dân Thành phố Hồ Chí Minh",
+            }
+        ]
+        stats = enrich_cases_tdc_from_lookup(records, lookup, overwrite=False, overwrite_vks_with_cqdt=True)
+        self.assertEqual(stats["overwritten_vks"], 1)
+        self.assertEqual(records[0]["so_qd_tdc_dc"], "88/QĐ-CQĐT")
+        self.assertEqual(records[0]["ngay_qd_tdc_dc"], "10/09/2025")
+        self.assertEqual(records[0]["co_quan_qd_tdc_dc"], "Cơ quan điều tra")
+
 
 if __name__ == "__main__":
     unittest.main()

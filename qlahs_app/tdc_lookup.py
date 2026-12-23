@@ -232,10 +232,12 @@ def enrich_cases_tdc_from_lookup(
     records: list[dict[str, Any]],
     lookup: dict[str, dict[str, str]],
     overwrite: bool = False,
+    overwrite_vks_with_cqdt: bool = True,
 ) -> dict[str, int]:
     """
     Enrich case records in-place with TĐC/ĐC decision info from lookup map.
-    By default (overwrite=False), only empty fields are filled.
+    By default, empty fields are filled AND existing VKS decisions are overwritten
+    when the lookup entry comes from CQĐT (overwrite_vks_with_cqdt=True).
     Returns aggregate counts only.
     """
     stats = {
@@ -244,6 +246,7 @@ def enrich_cases_tdc_from_lookup(
         "filled_so_qd": 0,
         "filled_ngay_qd": 0,
         "filled_co_quan": 0,
+        "overwritten_vks": 0,
     }
     if not records or not lookup:
         return stats
@@ -261,13 +264,23 @@ def enrich_cases_tdc_from_lookup(
         ngay_new = _norm_text(info.get("ngay_qd_tdc_dc"))
         cq_new = _norm_text(info.get("co_quan_qd_tdc_dc"))
 
-        if so_new and (overwrite or not _norm_text(rec.get("so_qd_tdc_dc"))):
+        cq_old_low = _norm_text(rec.get("co_quan_qd_tdc_dc")).lower()
+        is_old_vks = ("viện" in cq_old_low or "vks" in cq_old_low)
+        is_new_cqdt = ("cơ quan điều tra" in cq_new.lower() or "cqđt" in cq_new.lower())
+        should_override_vks = bool(overwrite_vks_with_cqdt and is_old_vks and is_new_cqdt)
+
+        if should_override_vks:
+            stats["overwritten_vks"] += 1
+
+        allow_overwrite = overwrite or should_override_vks
+
+        if so_new and (allow_overwrite or not _norm_text(rec.get("so_qd_tdc_dc"))):
             rec["so_qd_tdc_dc"] = so_new
             stats["filled_so_qd"] += 1
-        if ngay_new and (overwrite or not _norm_text(rec.get("ngay_qd_tdc_dc"))):
+        if ngay_new and (allow_overwrite or not _norm_text(rec.get("ngay_qd_tdc_dc"))):
             rec["ngay_qd_tdc_dc"] = ngay_new
             stats["filled_ngay_qd"] += 1
-        if cq_new and (overwrite or not _norm_text(rec.get("co_quan_qd_tdc_dc"))):
+        if cq_new and (allow_overwrite or not _norm_text(rec.get("co_quan_qd_tdc_dc"))):
             rec["co_quan_qd_tdc_dc"] = cq_new
             stats["filled_co_quan"] += 1
 

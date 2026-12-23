@@ -3524,6 +3524,7 @@ class PostLoadSelectionDialog(tk.Toplevel):
                     self.records_ref,
                     lookup,
                     overwrite=False,
+                    overwrite_vks_with_cqdt=True,
                 )
 
                 def _done():
@@ -3534,11 +3535,12 @@ class PostLoadSelectionDialog(tk.Toplevel):
                         "Hoàn tất bồi đắp TĐC/ĐC",
                         (
                             f"Đã tra cứu {len(lookup):,} mã vụ án từ sổ tổng hợp cũ.\n"
-                            f"(Ưu tiên CQĐT, dự phòng VKS — chỉ điền ô đang trống)\n\n"
+                            f"(Ưu tiên CQĐT — tự ghi đè QĐ VKS khi có CQĐT)\n\n"
                             f"• Số vụ khớp mã: {stats['matched_cases']:,}/{stats['total_records']:,}\n"
-                            f"• Điền bổ sung Số QĐ TĐC/ĐC: {stats['filled_so_qd']:,}\n"
-                            f"• Điền bổ sung Ngày QĐ TĐC/ĐC: {stats['filled_ngay_qd']:,}\n"
-                            f"• Điền bổ sung Cơ quan ra QĐ: {stats['filled_co_quan']:,}"
+                            f"• Ghi đè QĐ VKS bằng CQĐT: {stats['overwritten_vks']:,}\n"
+                            f"• Cập nhật Số QĐ TĐC/ĐC: {stats['filled_so_qd']:,}\n"
+                            f"• Cập nhật Ngày QĐ TĐC/ĐC: {stats['filled_ngay_qd']:,}\n"
+                            f"• Cập nhật Cơ quan ra QĐ: {stats['filled_co_quan']:,}"
                         ),
                         parent=self,
                     )
