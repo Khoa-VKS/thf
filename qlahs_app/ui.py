@@ -3894,7 +3894,6 @@ class QLAHSApp(tk.Tk):
         _add_sidebar_section(sidebar, "CHUYÊN ĐỀ ĐỘC LẬP", top_pad=2)
         _add_sidebar_btn(sidebar, "⏱️  Tổng Hợp Quá Hạn", self.on_overdue_summary, bg="#991B1B", fg="#FEF08A", hover_bg="#B91C1C", bold=True)
         _add_sidebar_btn(sidebar, "📁  Hồ Sơ KS Điện Tử", self.on_hsksdt, bg="#7F1D1D", fg="#FDE68A", hover_bg="#991B1B", bold=True)
-        self.btn_enrich_tdc = _add_sidebar_btn(sidebar, "📋  Bồi Đắp TĐC/ĐC", self.on_enrich_tdc_from_legacy, bg="#7F1D1D", fg="#FEF08A", hover_bg="#991B1B", bold=True)
 
         # Group 3: HỆ THỐNG (ghim ở đáy Sidebar)
         sidebar_bottom = tk.Frame(sidebar, bg="#450A0A")
@@ -5985,78 +5984,6 @@ class QLAHSApp(tk.Tk):
     def on_hsksdt(self):
         """Mở cửa sổ Hồ sơ Kiểm sát Điện tử (HSKSDT) - Tổng hợp, Lọc án kiểm tra, Cập nhật & Xuất Poster."""
         HsksdtDialog(self)
-
-    def on_enrich_tdc_from_legacy(self):
-        """Đọc streaming Sổ Tổng Hợp Vụ Án cũ (Tong_hop_Vu_an.xlsx) để điền bổ sung ô trống Số/Ngày/Cơ quan TĐC–ĐC."""
-        if not self.records or self.data_format not in ("CASE", "CASE_REPORT", "STANDARDIZED_CASE"):
-            messagebox.showwarning(
-                "Chưa có dữ liệu vụ án",
-                "Vui lòng nạp danh sách vụ án (copy tay hoặc file đã chuẩn hóa) trước khi bồi đắp Số/Ngày TĐC–ĐC từ sổ tổng hợp cũ.",
-                parent=self,
-            )
-            return
-
-        legacy_path = filedialog.askopenfilename(
-            parent=self,
-            title="Chọn file Sổ Tổng Hợp Vụ Án cũ (vd: Tong_hop_Vu_an.xlsx)",
-            filetypes=[("Excel files", "*.xlsx *.xlsm"), ("All files", "*.*")],
-        )
-        if not legacy_path:
-            return
-
-        from qlahs_app.tdc_lookup import (
-            enrich_cases_tdc_from_lookup,
-            load_tdc_lookup_from_tong_hop,
-        )
-
-        prog = LoadingDialog(self, "Đang quét Sổ Tổng Hợp cũ", "Đang quét streaming Sổ Tổng Hợp cũ (~1 phút lần đầu)...")
-
-        def _worker():
-            try:
-                lookup = load_tdc_lookup_from_tong_hop(
-                    legacy_path,
-                    prefer_source="CQĐT",
-                    progress_cb=lambda t, s: self.after(
-                        0,
-                        lambda tt=t, ss=s: prog.update_message(tt, ss) if prog.winfo_exists() else None,
-                    ),
-                )
-                stats = enrich_cases_tdc_from_lookup(
-                    self.records,
-                    lookup,
-                    overwrite=False,
-                )
-
-                def _done():
-                    prog.close()
-                    self.refresh_views()
-                    play_startup_sound()
-                    messagebox.showinfo(
-                        "Hoàn tất bồi đắp TĐC/ĐC",
-                        (
-                            f"Đã tra cứu xong {len(lookup):,} mã vụ án từ sổ tổng hợp cũ.\n"
-                            f"(Ưu tiên CQĐT, dự phòng VKS — chỉ điền ô đang trống)\n\n"
-                            f"• Số vụ khớp mã: {stats['matched_cases']:,}/{stats['total_records']:,}\n"
-                            f"• Điền bổ sung Số QĐ TĐC/ĐC: {stats['filled_so_qd']:,}\n"
-                            f"• Điền bổ sung Ngày QĐ TĐC/ĐC: {stats['filled_ngay_qd']:,}\n"
-                            f"• Điền bổ sung Cơ quan ra QĐ: {stats['filled_co_quan']:,}"
-                        ),
-                        parent=self,
-                    )
-
-                self.after(0, _done)
-            except Exception as exc:
-                def _err(e=exc):
-                    prog.close()
-                    messagebox.showerror(
-                        "Lỗi đọc file tổng hợp cũ",
-                        f"Không thể đọc file đã chọn:\n{e}",
-                        parent=self,
-                    )
-
-                self.after(0, _err)
-
-        threading.Thread(target=_worker, daemon=True).start()
 
     def on_open_settings(self):
         """Mở bảng cấu hình quy tắc mở (Settings)."""
