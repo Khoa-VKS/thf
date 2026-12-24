@@ -535,8 +535,10 @@ class TestOverdueAggregator(unittest.TestCase):
             self.assertEqual(ws_rg_va.cell(3, 7).value, "ĐÃ GIẢI TRÌNH")
 
             ws_rg_tgiam = wb["RÚT GỌN TẠM GIAM"]
-            self.assertEqual(ws_rg_tgiam.cell(2, 3).value, "Vụ B - 2 KSV")
-            self.assertEqual(ws_rg_tgiam.cell(2, 6).value, "Phan Trung Hải, Nguyễn Võ Tới")
+            self.assertEqual(ws_rg_tgiam.cell(1, 2).value, "MÃ VỤ ÁN")
+            self.assertEqual(ws_rg_tgiam.cell(2, 2).value, "VA_E01.59_2605_0200")
+            self.assertEqual(ws_rg_tgiam.cell(2, 4).value, "Vụ B - 2 KSV")
+            self.assertEqual(ws_rg_tgiam.cell(2, 7).value, "Phan Trung Hải, Nguyễn Võ Tới")
             self.assertEqual(ws_rg_va.sheet_properties.tabColor.rgb[-6:], "1D4ED8")
             self.assertEqual(wb["RÚT GỌN TẠM GIỮ"].sheet_properties.tabColor.rgb[-6:], "D97706")
             self.assertEqual(ws_rg_tgiam.sheet_properties.tabColor.rgb[-6:], "DC2626")
@@ -548,7 +550,7 @@ class TestOverdueAggregator(unittest.TestCase):
             self.assertEqual(ws_rg_tgiam.tables["Tbl_RG_TamGiam"].tableStyleInfo.name, "TableStyleMedium10")
             wb.close()
 
-            # Kiểm tra thống kê KSV cho Tạm giam (link Kho KSV -> ra cả 2 KSV)
+            # Kiểm tra thống kê KSV cho Tạm giam (Phương án B: mỗi hồ sơ chỉ tính 1 lần cho KSV chính đầu tiên)
             with open(cache_path, "r", encoding="utf-8") as f:
                 saved_cache = json.load(f)
             tg_summary = compute_ksv_pivot_summary(
@@ -559,9 +561,12 @@ class TestOverdueAggregator(unittest.TestCase):
             )
             ksv_names = [x["ksv"] for x in tg_summary]
             self.assertIn("Phan Trung Hải", ksv_names)
-            self.assertIn("Nguyễn Võ Tới", ksv_names)
+            self.assertNotIn("Nguyễn Võ Tới", ksv_names)
+            expected_tg = sum(1 for r in res["tam_giam_rows"] if r.get("__STAGE__", "") != "Sơ thẩm")
+            self.assertEqual(sum(x["Grand Total"] for x in tg_summary), expected_tg)
             grid = _build_poster_grid(tg_summary, with_stages=False, row_label="KIỂM SÁT VIÊN")
             self.assertEqual(grid[0][0], "KIỂM SÁT VIÊN")
+            self.assertEqual(grid[-1][-1], str(expected_tg))
 
     def test_export_overdue_posters_and_unit_ksv_posters_args(self):
         from unittest.mock import patch

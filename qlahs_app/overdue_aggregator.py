@@ -2216,8 +2216,9 @@ def compute_ksv_pivot_summary(
     excluded_stages: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """
-    Tổng hợp số liệu ĐÃ GIẢI TRÌNH / QUÁ HẠN theo từng Kiểm sát viên xổ xuống.
-    Nếu 1 hồ sơ có 2 KSV thì cộng đủ cho cả 2 KSV.
+    Tổng hợp số liệu ĐÃ GIẢI TRÌNH / QUÁ HẠN theo Kiểm sát viên chính.
+    Mỗi hồ sơ chỉ tính 1 lần cho KSV chính đầu tiên để tổng dọc các dòng KSV
+    và Grand Total trên Poster khớp 100% với danh sách tổng (DATA TỔNG / RÚT GỌN).
     """
     active_cache = cache if cache is not None else load_ksv_cache()
     active_roster = roster if roster is not None else load_staff_roster()
@@ -2231,15 +2232,15 @@ def compute_ksv_pivot_summary(
             continue
         note = str(r.get("NOTE GIẢI TRÌNH", "QUÁ HẠN")).strip().upper()
         ksv_names = _extract_row_ksv_list(r, active_cache, roster_by_lower, last_name_map)
-        for ksv in ksv_names:
-            if ksv not in agg:
-                agg[ksv] = {"ĐÃ GIẢI TRÌNH": 0, "QUÁ HẠN": 0, **{st: 0 for st in STAGES_ORDER}}
-            if note == "ĐÃ GIẢI TRÌNH":
-                agg[ksv]["ĐÃ GIẢI TRÌNH"] += 1
-            else:
-                agg[ksv]["QUÁ HẠN"] += 1
-                if with_stages and stage in agg[ksv]:
-                    agg[ksv][stage] += 1
+        primary_ksv = ksv_names[0] if ksv_names else "(Chưa rõ KSV)"
+        if primary_ksv not in agg:
+            agg[primary_ksv] = {"ĐÃ GIẢI TRÌNH": 0, "QUÁ HẠN": 0, **{st: 0 for st in STAGES_ORDER}}
+        if note == "ĐÃ GIẢI TRÌNH":
+            agg[primary_ksv]["ĐÃ GIẢI TRÌNH"] += 1
+        else:
+            agg[primary_ksv]["QUÁ HẠN"] += 1
+            if with_stages and stage in agg[primary_ksv]:
+                agg[primary_ksv][stage] += 1
 
     result = []
     for ksv, counts in agg.items():
@@ -2317,6 +2318,17 @@ def export_unit_data_xlsx(
             for lk in _code_lookup_keys(code):
                 case_name_by_code.setdefault(lk, title)
 
+    def _resolve_case_code(r: dict[str, Any]) -> str:
+        for k_field in ("MÃ VỤ ÁN", "Mã vụ án", "__CODE__"):
+            val = str(r.get(k_field, "") or "").strip()
+            if val:
+                return val
+        for c in r.get("__CODES__", []) or []:
+            val = str(c or "").strip()
+            if val:
+                return val
+        return _pick_row_field_by_keywords(r, ("mã vụ án", "mã hồ sơ"))
+
     def _resolve_case_title(r: dict[str, Any]) -> str:
         direct = _pick_row_field_by_keywords(r, ("tên vụ án", "tên tin báo", "nội dung", "thông tin vụ án"))
         if direct:
@@ -2392,10 +2404,11 @@ def export_unit_data_xlsx(
     )
 
     ws_rg_tgiam = wb.create_sheet("RÚT GỌN TẠM GIAM")
-    rg_tgiam_headers = ["STT", "HỌ TÊN BỊ CAN", "TÊN VỤ ÁN", "Giai đoạn", "Số ngày, giờ trễ hạn", "KSV thụ lý chính", "NOTE GIẢI TRÌNH"]
+    rg_tgiam_headers = ["STT", "MÃ VỤ ÁN", "HỌ TÊN BỊ CAN", "TÊN VỤ ÁN", "Giai đoạn", "Số ngày, giờ trễ hạn", "KSV thụ lý chính", "NOTE GIẢI TRÌNH"]
     rg_tgiam_data = [
         [
             idx,
+            _resolve_case_code(r),
             _pick_row_field_by_keywords(r, ("họ tên", "tên bị can", "người bị giam giữ", "bị can")),
             _resolve_case_title(r),
             r.get("__STAGE__", ""),
